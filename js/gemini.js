@@ -6,7 +6,7 @@
  */
 
 const GEMINI_DIRECT_BASE = "https://generativelanguage.googleapis.com";
-const CHAT_MODEL = "gemini-2.5-flash";
+export const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
 const TTS_MODEL_CASCADE = [
   "gemini-3.8-flash-tts",
   "gemini-2.5-flash-tts",
@@ -67,12 +67,13 @@ const RESPONSE_SCHEMA = {
 };
 
 function buildEndpoint(model, { apiKey, proxyUrl }) {
+  const cleanModel = (model || DEFAULT_CHAT_MODEL).trim().replace(/^models\//i, "");
   const cleanProxy = (proxyUrl || "").trim().replace(/\/+$/, "");
   if (cleanProxy) {
     const keyQuery = apiKey ? `?key=${encodeURIComponent(apiKey.trim())}` : "";
-    return `${cleanProxy}/v1beta/models/${model}:generateContent${keyQuery}`;
+    return `${cleanProxy}/v1beta/models/${cleanModel}:generateContent${keyQuery}`;
   }
-  return `${GEMINI_DIRECT_BASE}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+  return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(
     (apiKey || "").trim()
   )}`;
 }
@@ -130,11 +131,13 @@ ACTIVE MODE: Roleplay Practice — Scenario: "${scenario || "Job Interview"}"
 }
 
 /**
- * Send audio (base64 inlineData) or text turn to gemini-2.5-flash and receive structured JSON.
+ * Send audio (base64 inlineData) or text turn to Gemini (default: gemini-3.5-flash-lite)
+ * and receive structured JSON.
  */
 export async function sendTurnToGemini({
   apiKey,
   proxyUrl,
+  chatModel = DEFAULT_CHAT_MODEL,
   mode = "teacher",
   scenario = "Job Interview",
   history = [],
@@ -190,7 +193,8 @@ export async function sendTurnToGemini({
     },
   };
 
-  const url = buildEndpoint(CHAT_MODEL, { apiKey, proxyUrl });
+  const activeModel = (chatModel || DEFAULT_CHAT_MODEL).trim() || DEFAULT_CHAT_MODEL;
+  const url = buildEndpoint(activeModel, { apiKey, proxyUrl });
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -206,14 +210,18 @@ export async function sendTurnToGemini({
     } catch (_) {}
     if (res.status === 429) {
       msg = "Free Gemini API rate limit reached. Wait a few seconds and try again.";
+    } else if (res.status === 404) {
+      msg = `Model "${activeModel}" not found or unavailable. You can update the Model Name in Settings. (${msg})`;
     } else if (res.status === 400 || res.status === 403) {
-      msg = `API key error: ${msg}`;
+      msg = `API error: ${msg}`;
     }
     throw new Error(msg);
   }
 
   const data = await res.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const textPart = parts.find((p) => p?.text && !p.thought) || parts.find((p) => p?.text);
+  const rawText = textPart?.text;
   if (!rawText) {
     throw new Error("Maya received an empty response from Gemini. Please try again.");
   }

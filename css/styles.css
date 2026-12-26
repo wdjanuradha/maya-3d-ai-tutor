@@ -1328,6 +1328,15 @@ body.roleplay-active .setup-banner {
   line-height: 1.4;
 }
 
+.field-hint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #c7d2fe;
+}
+
 .field-range {
   width: 100%;
   accent-color: var(--accent-indigo);

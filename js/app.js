@@ -7,6 +7,7 @@
 
 import { AvatarController } from "./avatar3d.js";
 import {
+  DEFAULT_CHAT_MODEL,
   MODE_META,
   sendTurnToGemini,
   synthesizeGeminiTTS,
@@ -18,6 +19,7 @@ const STORAGE_KEY = "maya3d_settings_v1";
 
 const DEFAULT_SETTINGS = {
   apiKey: "",
+  chatModel: DEFAULT_CHAT_MODEL,
   proxyUrl: "",
   voiceEngine: "gemini", // "gemini" | "browser"
   geminiVoice: "Kore",   // "Kore" | "Aoede" | "Leda" | "Zephyr"
@@ -82,6 +84,7 @@ const el = {
   btnCloseSettings: document.getElementById("btn-close-settings"),
   inputApiKey: document.getElementById("input-api-key"),
   btnToggleKeyVis: document.getElementById("btn-toggle-key-vis"),
+  inputChatModel: document.getElementById("input-chat-model"),
   inputProxyUrl: document.getElementById("input-proxy-url"),
   selectVoiceEngine: document.getElementById("select-voice-engine"),
   selectGeminiVoice: document.getElementById("select-gemini-voice"),
@@ -194,7 +197,12 @@ function loadSettings() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    // Migrate deprecated gemini-2.5-flash or empty value cleanly
+    if (!merged.chatModel || merged.chatModel.trim() === "gemini-2.5-flash") {
+      merged.chatModel = DEFAULT_CHAT_MODEL;
+    }
+    return merged;
   } catch (_) {
     return { ...DEFAULT_SETTINGS };
   }
@@ -225,6 +233,7 @@ function updateSetupBanner() {
 
 function syncSettingsUI() {
   el.inputApiKey.value = state.settings.apiKey || "";
+  el.inputChatModel.value = state.settings.chatModel || DEFAULT_CHAT_MODEL;
   el.inputProxyUrl.value = state.settings.proxyUrl || "";
   el.selectVoiceEngine.value = state.settings.voiceEngine || "gemini";
   el.selectGeminiVoice.value = state.settings.geminiVoice || "Kore";
@@ -565,6 +574,7 @@ async function handleUserTurn({ text = null, audioBase64 = null, audioMimeType =
     const result = await sendTurnToGemini({
       apiKey: state.settings.apiKey,
       proxyUrl: state.settings.proxyUrl,
+      chatModel: state.settings.chatModel || DEFAULT_CHAT_MODEL,
       mode: state.mode,
       scenario: state.scenario,
       history: state.history,
@@ -951,6 +961,7 @@ function bindUIEvents() {
     const prevCamera = state.settings.cameraView;
 
     state.settings.apiKey = el.inputApiKey.value.trim();
+    state.settings.chatModel = el.inputChatModel.value.trim() || DEFAULT_CHAT_MODEL;
     state.settings.proxyUrl = el.inputProxyUrl.value.trim();
     state.settings.voiceEngine = el.selectVoiceEngine.value;
     state.settings.geminiVoice = el.selectGeminiVoice.value;

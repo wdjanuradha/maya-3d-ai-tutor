@@ -14,7 +14,7 @@
   - Uses `met4citizen/HeadAudio` AudioWorklet when supported alongside a smooth real-time Web Audio `AnalyserNode` multi-band formant-to-viseme engine (`jawOpen`, `mouthOpen`, `viseme_aa`, `viseme_O`, `viseme_E`, `viseme_I`, `viseme_U`, `viseme_PP`, `viseme_SS`) so Maya's lips move naturally across every Sinhala, English, and Singlish syllable.
 - **No Language Toggle Required**
   - Tap-to-Start/Stop **or** Hold-to-Talk microphone capture (`MediaRecorder` auto-detecting `audio/webm;codecs=opus` or `audio/mp4` for desktop, Android Chrome, and iOS Safari).
-  - Sends recorded audio directly to `gemini-2.5-flash` so you can speak naturally in English, සිංහල, or mixed Singlish.
+  - Sends recorded audio directly to `gemini-3.5-flash-lite` (customizable anytime in Settings) so you can speak naturally in English, සිංහල, or mixed Singlish.
   - One-tap **Interrupt / Stop Speaking** while Maya is talking.
 - **4 Conversation Persona Modes**
   1. **👩‍🏫 English Teacher (Sinhala Tips)** — Natural spoken English replies + floating Grammar Tip card with simple Sinhala explanations (`සිංහල පැහැදිලි කිරීම`).

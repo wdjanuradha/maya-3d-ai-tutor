@@ -6,12 +6,62 @@
  */
 
 const GEMINI_DIRECT_BASE = "https://generativelanguage.googleapis.com";
+
+/**
+ * Optional Zero-Setup Default Proxy URL (e.g. your free Cloudflare Worker URL):
+ * Paste your worker URL below (e.g. "https://maya-proxy.your-name.workers.dev")
+ * so new visitors can try Maya immediately in "Free Demo Mode" without an API key.
+ * Leave empty ("") until your proxy is deployed.
+ * IMPORTANT: Never hardcode any raw AIza... Gemini API key here.
+ */
+export const DEFAULT_PROXY_URL = "";
+export const DEFAULT_DAILY_DEMO_LIMIT = 20;
+
 export const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
 const TTS_MODEL_CASCADE = [
   "gemini-3.8-flash-tts",
   "gemini-2.5-flash-tts",
   "gemini-2.5-flash-preview-tts",
 ];
+
+/**
+ * Determine active API routing mode:
+ * 1. Personal Gemini API Key in Settings -> Direct Google API (Unlimited personal usage)
+ * 2. Custom Proxy URL (Settings) or DEFAULT_PROXY_URL -> Free Demo Mode via Proxy
+ * 3. Neither configured -> Unconfigured (onboarding prompt)
+ */
+export function resolveApiRoute({ apiKey = "", proxyUrl = "" } = {}) {
+  const cleanKey = (apiKey || "").trim();
+  const cleanCustomProxy = (proxyUrl || "").trim().replace(/\/+$/, "");
+  const cleanDefaultProxy = (DEFAULT_PROXY_URL || "").trim().replace(/\/+$/, "");
+
+  if (cleanKey) {
+    return {
+      mode: "personal",
+      apiKey: cleanKey,
+      proxyUrl: "",
+      isDemo: false,
+    };
+  }
+
+  const activeProxy = cleanCustomProxy || cleanDefaultProxy;
+  if (activeProxy) {
+    return {
+      mode: "proxy",
+      apiKey: "",
+      proxyUrl: activeProxy,
+      isDemo: true,
+      usingDefaultProxy: !cleanCustomProxy && Boolean(cleanDefaultProxy),
+    };
+  }
+
+  return {
+    mode: "none",
+    apiKey: "",
+    proxyUrl: "",
+    isDemo: false,
+  };
+}
 
 export const MODE_META = {
   teacher: {
@@ -68,21 +118,32 @@ const RESPONSE_SCHEMA = {
 
 function buildEndpoint(model, { apiKey, proxyUrl }) {
   const cleanModel = (model || DEFAULT_CHAT_MODEL).trim().replace(/^models\//i, "");
-  const cleanProxy = (proxyUrl || "").trim().replace(/\/+$/, "");
-  if (cleanProxy) {
-    const keyQuery = apiKey ? `?key=${encodeURIComponent(apiKey.trim())}` : "";
-    return `${cleanProxy}/v1beta/models/${cleanModel}:generateContent${keyQuery}`;
+  const route = resolveApiRoute({ apiKey, proxyUrl });
+  if (route.mode === "personal") {
+    return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(
+      route.apiKey
+    )}`;
   }
-  return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(
-    (apiKey || "").trim()
-  )}`;
+  if (route.mode === "proxy") {
+    return `${route.proxyUrl}/v1beta/models/${cleanModel}:generateContent`;
+  }
+  return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:generateContent`;
 }
 
-function buildSystemInstruction(mode, scenario) {
+function buildSystemInstruction(mode, scenario, { hasWebcamFrame = false } = {}) {
+  const visionGuidance = hasWebcamFrame
+    ? `
+
+VIDEO CALL VISION AWARENESS:
+- A live webcam snapshot of the user is attached with this turn.
+- Subtly notice their facial expression, energy, posture, or any object they intentionally show to the camera (e.g., smiling, looking tired, looking confused, holding something up) and respond naturally like a warm friend or teacher on a real video call ONLY when genuinely relevant.
+- Do NOT say "in the image" or mechanically describe their appearance/room on every turn; keep reactions natural, subtle, and conversational.`
+    : "";
+
   const sharedRules = `
 You are Maya, a warm, lifelike 3D female AI companion and language tutor for Sri Lankan and international learners.
 The user may speak or type freely in English, Sinhala (සිංහල), or mixed Singlish (e.g., "මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න") at any time with ZERO language switching.
-Always understand their exact intent regardless of language mix.
+Always understand their exact intent regardless of language mix.${visionGuidance}
 
 STRICT OUTPUT RULES (JSON ONLY):
 - "userTranscript": Accurately transcribe what the user said (or echo their typed text cleanly). Preserve natural Sinhala script or Singlish if they spoke Sinhala/Singlish.
@@ -131,8 +192,8 @@ ACTIVE MODE: Roleplay Practice — Scenario: "${scenario || "Job Interview"}"
 }
 
 /**
- * Send audio (base64 inlineData) or text turn to Gemini (default: gemini-3.5-flash-lite)
- * and receive structured JSON.
+ * Send audio (base64 inlineData), optional webcam frame (image/jpeg inlineData),
+ * or text turn to Gemini (default: gemini-3.5-flash-lite) and receive structured JSON.
  */
 export async function sendTurnToGemini({
   apiKey,
@@ -144,9 +205,14 @@ export async function sendTurnToGemini({
   text = null,
   audioBase64 = null,
   audioMimeType = "audio/webm",
+  imageBase64 = null,
+  imageMimeType = "image/jpeg",
 }) {
-  if (!apiKey && !proxyUrl) {
-    throw new Error("Please add your free Gemini API key in Settings first.");
+  const route = resolveApiRoute({ apiKey, proxyUrl });
+  if (route.mode === "none") {
+    throw new Error(
+      "Add your free Gemini API key in Settings (or connect a Cloudflare Worker proxy) to talk with Maya."
+    );
   }
 
   const contents = [];
@@ -161,6 +227,14 @@ export async function sendTurnToGemini({
 
   // Build current user turn parts
   const userParts = [];
+  if (imageBase64) {
+    userParts.push({
+      inlineData: {
+        mimeType: imageMimeType || "image/jpeg",
+        data: imageBase64,
+      },
+    });
+  }
   if (audioBase64) {
     // Strip codec parameters if any (e.g. "audio/webm;codecs=opus" -> "audio/webm")
     const cleanMime = (audioMimeType || "audio/webm").split(";")[0].trim();
@@ -183,7 +257,13 @@ export async function sendTurnToGemini({
 
   const body = {
     systemInstruction: {
-      parts: [{ text: buildSystemInstruction(mode, scenario) }],
+      parts: [
+        {
+          text: buildSystemInstruction(mode, scenario, {
+            hasWebcamFrame: Boolean(imageBase64),
+          }),
+        },
+      ],
     },
     contents,
     generationConfig: {
@@ -209,7 +289,9 @@ export async function sendTurnToGemini({
       if (parsed?.error?.message) msg = parsed.error.message;
     } catch (_) {}
     if (res.status === 429) {
-      msg = "Free Gemini API rate limit reached. Wait a few seconds and try again.";
+      msg = route.isDemo
+        ? "Daily Free Demo limit reached. Add your own free Gemini API key in Settings for unlimited access!"
+        : "Free Gemini API rate limit reached. Wait a few seconds and try again.";
     } else if (res.status === 404) {
       msg = `Model "${activeModel}" not found or unavailable. You can update the Model Name in Settings. (${msg})`;
     } else if (res.status === 400 || res.status === 403) {
@@ -217,6 +299,14 @@ export async function sendTurnToGemini({
     }
     throw new Error(msg);
   }
+
+  // Optional proxy header reporting remaining demo turns
+  const headerRemaining =
+    res.headers.get("X-Demo-Remaining") ?? res.headers.get("X-RateLimit-Remaining");
+  const serverDemoRemaining =
+    headerRemaining !== null && !Number.isNaN(Number(headerRemaining))
+      ? Math.max(0, parseInt(headerRemaining, 10))
+      : null;
 
   const data = await res.json();
   const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -249,6 +339,8 @@ export async function sendTurnToGemini({
     replySpoken: cleanSpokenText(String(parsed.replySpoken || "")),
     grammarTip,
     mood,
+    routeMode: route.mode,
+    serverDemoRemaining,
   };
 }
 
@@ -284,8 +376,9 @@ export async function synthesizeGeminiTTS({
   voiceName = "Kore",
   audioCtx,
 }) {
-  if (!apiKey && !proxyUrl) {
-    const err = new Error("No Gemini API key configured.");
+  const route = resolveApiRoute({ apiKey, proxyUrl });
+  if (route.mode === "none") {
+    const err = new Error("No Gemini API key or proxy configured.");
     err.fallbackRecommended = true;
     throw err;
   }

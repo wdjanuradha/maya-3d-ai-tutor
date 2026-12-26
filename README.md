@@ -12,10 +12,14 @@
   - Studio lighting, portrait / upper-body video-call camera framing, natural breathing, eye blinking, listening eye contact, and dynamic facial expressions (`happy`, `smile`, `neutral`, `thinking`).
 - **Universal Audio-Driven Lip-Sync (Sinhala, English & Singlish)**
   - Uses `met4citizen/HeadAudio` AudioWorklet when supported alongside a smooth real-time Web Audio `AnalyserNode` multi-band formant-to-viseme engine (`jawOpen`, `mouthOpen`, `viseme_aa`, `viseme_O`, `viseme_E`, `viseme_I`, `viseme_U`, `viseme_PP`, `viseme_SS`) so Maya's lips move naturally across every Sinhala, English, and Singlish syllable.
-- **No Language Toggle Required**
-  - Tap-to-Start/Stop **or** Hold-to-Talk microphone capture (`MediaRecorder` auto-detecting `audio/webm;codecs=opus` or `audio/mp4` for desktop, Android Chrome, and iOS Safari).
+- **Hands-Free Live Call Mode (VAD Auto-Listen) & Manual Mic**
+  - Toggle **Live Call** next to the mic button for true hands-free conversation using Web Audio API `AnalyserNode` Voice Activity Detection (auto-calibrates ambient noise, ignores noise spikes `< 400ms`, auto-sends after `~1.5s` silence, pauses while Maya speaks to prevent echo, and auto-resumes `~400ms` after she finishes).
+  - Manual Tap-to-Start/Stop **or** Hold-to-Talk microphone capture (`MediaRecorder` auto-detecting `audio/webm;codecs=opus` or `audio/mp4` for desktop, Android Chrome, and iOS Safari) when Live Mode is OFF.
   - Sends recorded audio directly to `gemini-3.5-flash-lite` (customizable anytime in Settings) so you can speak naturally in English, සිංහල, or mixed Singlish.
   - One-tap **Interrupt / Stop Speaking** while Maya is talking.
+- **User Webcam + Facial Expression Awareness (Multimodal Vision)**
+  - Toggle your webcam from the top bar to show a sleek, draggable mirrored Picture-in-Picture (PiP) preview.
+  - Automatically attaches a lightweight JPEG frame (max width `512px`, quality `0.7`) to each voice or text turn so Maya subtly notices your expressions, mood, or objects shown to the camera like a real video call friend/teacher.
 - **4 Conversation Persona Modes**
   1. **👩‍🏫 English Teacher (Sinhala Tips)** — Natural spoken English replies + floating Grammar Tip card with simple Sinhala explanations (`සිංහල පැහැදිලි කිරීම`).
   2. **💬 English Friend** — Casual, encouraging spoken English practice.
@@ -25,9 +29,9 @@
   - Uses your single free Gemini API key with `gemini-3.8-flash-tts` (automatic fallback to `gemini-2.5-flash-tts` / `gemini-2.5-flash-preview-tts`) and selectable female voices (`Kore`, `Aoede`, `Leda`, `Zephyr`).
   - Decodes raw 24kHz 16-bit mono PCM (`audio/L16`) or WAV natively into Web Audio.
   - Automatic fallback to **Unlimited Browser Voice** (`speechSynthesis`, preferring Microsoft Edge *Thilini* for Sinhala and *Aria / Jenny* for English).
-- **Privacy & Security**
-  - Zero hardcoded API keys. Your Gemini API key is stored strictly in your browser's `localStorage`.
-  - Optional **Cloudflare Worker Proxy URL** in Settings if you want to host a public demo safely without sharing your key.
+- **Zero-Setup Hybrid Access & Security**
+  - Zero hardcoded `AIza...` API keys anywhere in the codebase.
+  - Configure `DEFAULT_PROXY_URL` at the top of `js/gemini.js` with your free Cloudflare Worker URL to enable zero-setup **Free Demo Mode** (with daily turn badge) for new visitors, while anyone who saves their own free Gemini API key in Settings automatically switches to direct unlimited personal usage.
 
 ---
 

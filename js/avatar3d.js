@@ -224,7 +224,10 @@ export class AvatarController {
     if (!this.audioCtx) return null;
     if (this.audioCtx.state === "suspended") {
       try {
-        await this.audioCtx.resume();
+        await Promise.race([
+          this.audioCtx.resume(),
+          new Promise((resolve) => setTimeout(resolve, 350)),
+        ]);
       } catch (err) {
         console.warn("[Maya Avatar] AudioContext resume warning:", err);
       }

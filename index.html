@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070912" />
+  <meta name="description" content="Maya 3D AI — Interactive 3D Lip-Synced Female AI Companion & English, Sinhala, and Singlish Tutor." />
+  <title>Maya 3D AI — Interactive 3D Companion &amp; Language Tutor</title>
+
+  <!-- Google Fonts: Inter + Plus Jakarta Sans + Noto Sans Sinhala -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Sinhala:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js r186 + TalkingHead v1.8 + HeadAudio via jsDelivr Import Map -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+      "talkinghead": "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.8/modules/talkinghead.mjs",
+      "headaudio": "https://cdn.jsdelivr.net/gh/met4citizen/HeadAudio@latest/modules/headaudio.mjs"
+    }
+  }
+  </script>
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Ambient studio background layers -->
+    <div class="stage-backdrop" aria-hidden="true">
+      <div class="ambient-orb orb-1"></div>
+      <div class="ambient-orb orb-2"></div>
+      <div class="ambient-orb orb-3"></div>
+      <div class="stage-vignette"></div>
+      <div class="stage-grid"></div>
+    </div>
+
+    <!-- Main Full-Stage 3D Avatar Viewport -->
+    <main class="avatar-stage" id="avatar-stage">
+      <div id="avatar-canvas" class="avatar-canvas" aria-label="Maya 3D AI Avatar"></div>
+
+      <!-- Subtle reactive aura behind/around avatar -->
+      <div id="presence-aura" class="presence-aura" data-state="idle" aria-hidden="true"></div>
+
+      <!-- Loading Overlay -->
+      <div id="avatar-loader" class="avatar-loader">
+        <div class="loader-card glass-panel">
+          <div class="loader-ring">
+            <div class="loader-ring-inner"></div>
+          </div>
+          <p class="loader-title">Waking up Maya…</p>
+          <p id="loader-status" class="loader-subtitle">Loading 3D studio avatar</p>
+          <div class="loader-bar-track">
+            <div id="loader-bar-fill" class="loader-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- API Key Setup Prompt Banner (shown if no key/proxy saved) -->
+      <div id="setup-banner" class="setup-banner glass-panel hidden" role="region" aria-label="API Key Setup">
+        <div class="setup-banner-content">
+          <span class="setup-badge">Free Setup</span>
+          <p>Add your free Google Gemini API key to talk with Maya in English, Sinhala, or Singlish.</p>
+        </div>
+        <div class="setup-banner-actions">
+          <button id="btn-banner-demo" class="btn btn-ghost btn-sm" type="button">Try Voice Demo</button>
+          <button id="btn-banner-setup" class="btn btn-primary btn-sm" type="button">Add Free API Key</button>
+        </div>
+      </div>
+
+      <!-- Floating Top-Center Status Indicator -->
+      <div id="status-pill" class="status-pill glass-pill" data-state="idle" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="status-text" class="status-text">Ready to talk</span>
+        <div class="audio-bars" id="status-audio-bars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- Floating Grammar Tip Card (Teacher / Roleplay Modes) -->
+      <aside id="grammar-card" class="grammar-card glass-panel hidden" aria-label="Grammar Tip">
+        <div class="grammar-header">
+          <div class="grammar-title-row">
+            <span class="grammar-icon" aria-hidden="true">✨</span>
+            <span class="grammar-label">English Grammar Tip</span>
+          </div>
+          <div class="grammar-actions">
+            <button id="btn-replay-tip" class="icon-btn icon-btn-sm" type="button" title="Listen to better phrasing" aria-label="Listen to better phrasing">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+            </button>
+            <button id="btn-close-grammar" class="icon-btn icon-btn-sm" type="button" title="Dismiss tip" aria-label="Dismiss tip">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+          </div>
+        </div>
+        <div class="grammar-body">
+          <div id="grammar-original-row" class="grammar-row original">
+            <span class="row-tag">You said</span>
+            <p id="grammar-original"></p>
+          </div>
+          <div class="grammar-row better">
+            <span class="row-tag">Better English</span>
+            <p id="grammar-better"></p>
+          </div>
+          <div id="grammar-sinhala-row" class="grammar-row sinhala">
+            <span class="row-tag">සිංහල පැහැදිලි කිරීම</span>
+            <p id="grammar-sinhala" class="sinhala-text"></p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Live Subtitles Floating Overlay -->
+      <div id="subtitle-overlay" class="subtitle-overlay hidden" aria-live="polite">
+        <div class="subtitle-bubble glass-panel">
+          <span class="subtitle-speaker">Maya</span>
+          <p id="subtitle-text" class="subtitle-text sinhala-text"></p>
+        </div>
+      </div>
+
+      <!-- Error / Info Toast Container -->
+      <div id="toast-container" class="toast-container" aria-live="assertive"></div>
+    </main>
+
+    <!-- Top Floating Header & Mode Selector -->
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <div class="brand-pill glass-pill">
+          <span class="brand-avatar-dot" aria-hidden="true"></span>
+          <span class="brand-name">Maya</span>
+          <span class="brand-tag">3D AI</span>
+        </div>
+      </div>
+
+      <nav class="mode-bar-wrap" aria-label="Conversation Personas">
+        <div class="mode-selector glass-pill" role="tablist">
+          <button class="mode-btn active" data-mode="teacher" role="tab" aria-selected="true" type="button">
+            <span class="mode-emoji" aria-hidden="true">👩‍🏫</span>
+            <span class="mode-label">English Teacher</span>
+          </button>
+          <button class="mode-btn" data-mode="friend" role="tab" aria-selected="false" type="button">
+            <span class="mode-emoji" aria-hidden="true">💬</span>
+            <span class="mode-label">English Friend</span>
+          </button>
+          <button class="mode-btn" data-mode="singlish" role="tab" aria-selected="false" type="button">
+            <span class="mode-emoji" aria-hidden="true">🇱🇰</span>
+            <span class="mode-label">Singlish Buddy</span>
+          </button>
+          <button class="mode-btn" data-mode="roleplay" role="tab" aria-selected="false" type="button">
+            <span class="mode-emoji" aria-hidden="true">🎯</span>
+            <span class="mode-label">Roleplay</span>
+          </button>
+        </div>
+
+        <!-- Roleplay Scenario Sub-Pills (visible only in Roleplay mode) -->
+        <div id="roleplay-bar" class="roleplay-bar hidden" aria-label="Roleplay Scenarios">
+          <button class="scenario-pill active" data-scenario="Job Interview" type="button">💼 Job Interview</button>
+          <button class="scenario-pill" data-scenario="Office Meeting" type="button">📊 Office Meeting</button>
+          <button class="scenario-pill" data-scenario="Coffee Shop" type="button">☕ Coffee Shop</button>
+          <button class="scenario-pill" data-scenario="Travel/Airport" type="button">✈️ Travel/Airport</button>
+          <button class="scenario-pill" data-scenario="Daily Small Talk" type="button">👋 Daily Small Talk</button>
+        </div>
+      </nav>
+
+      <div class="top-bar-right">
+        <button id="btn-camera-toggle" class="icon-btn glass-pill" type="button" title="Switch camera view (Upper / Close-up)" aria-label="Switch camera view">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+        </button>
+        <button id="btn-chat-toggle" class="icon-btn glass-pill" type="button" title="Toggle Chat & Subtitles Drawer" aria-label="Toggle Chat Drawer">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+          <span id="chat-badge" class="badge-dot hidden"></span>
+        </button>
+        <button id="btn-settings" class="icon-btn glass-pill" type="button" title="Settings & API Key" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Chat & Live Transcript Drawer -->
+    <aside id="chat-drawer" class="chat-drawer glass-panel" aria-label="Conversation History" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <h2 class="drawer-title">Conversation</h2>
+          <p id="drawer-mode-subtitle" class="drawer-subtitle">English Teacher (Sinhala Tips)</p>
+        </div>
+        <div class="drawer-header-actions">
+          <button id="btn-clear-chat" class="icon-btn icon-btn-sm" type="button" title="Clear conversation" aria-label="Clear conversation">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          </button>
+          <button id="btn-close-drawer" class="icon-btn icon-btn-sm" type="button" title="Close drawer" aria-label="Close drawer">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="chat-messages" class="chat-messages">
+        <div class="chat-empty-state">
+          <p class="chat-empty-title">Speak naturally in English, සිංහල, or Singlish</p>
+          <p class="chat-empty-hint">No language switch needed — hold or tap the mic, or type below.</p>
+          <div class="quick-prompts">
+            <button class="quick-prompt-chip" type="button" data-prompt="Hi Maya! Can we practice English speaking together?">Hi Maya! Let's practice English</button>
+            <button class="quick-prompt-chip sinhala-text" type="button" data-prompt="මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න">මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න</button>
+            <button class="quick-prompt-chip" type="button" data-prompt="Yesterday I go to office late because rain was very heavy.">Correct my sentence (Yesterday I go…)</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom Floating Control Dock -->
+    <footer class="control-dock">
+      <div class="dock-inner glass-panel">
+        <!-- Mute / Subtitles Toggle -->
+        <button id="btn-subtitles-toggle" class="icon-btn dock-side-btn active" type="button" title="Toggle Live Subtitles" aria-label="Toggle Live Subtitles" aria-pressed="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="6" y1="12" x2="10" y2="12"></line><line x1="14" y1="12" x2="18" y2="12"></line><line x1="6" y1="15" x2="14" y2="15"></line></svg>
+        </button>
+
+        <!-- Text Input Form -->
+        <form id="text-form" class="text-input-form" autocomplete="off">
+          <input
+            id="text-input"
+            class="text-input sinhala-text"
+            type="text"
+            placeholder="Type in English, සිංහල, or Singlish…"
+            aria-label="Message Maya"
+          />
+          <button id="btn-send" class="send-btn" type="submit" title="Send message" aria-label="Send message">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </form>
+
+        <!-- Prominent Voice Mic / Interrupt Button -->
+        <div class="mic-cluster">
+          <button id="btn-mic" class="mic-btn" type="button" data-state="idle" aria-label="Tap or Hold to Talk" title="Tap to start/stop, or Hold to talk">
+            <span class="mic-pulse-ring" aria-hidden="true"></span>
+            <svg class="icon-mic" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+            <svg class="icon-stop hidden" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>
+          </button>
+          <span id="mic-hint" class="mic-hint">Tap or Hold</span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-card glass-panel">
+        <div class="modal-header">
+          <div>
+            <h2 id="settings-title" class="modal-title">Maya Settings</h2>
+            <p class="modal-subtitle">Stored locally in your browser — never sent to any third-party server.</p>
+          </div>
+          <button id="btn-close-settings" class="icon-btn icon-btn-sm" type="button" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <!-- API Key Section -->
+          <section class="settings-section">
+            <div class="section-header-row">
+              <label for="input-api-key" class="field-label">Google Gemini API Key (Free)</label>
+              <a class="helper-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get free key ↗</a>
+            </div>
+            <div class="input-with-action">
+              <input id="input-api-key" class="field-input" type="password" placeholder="AIzaSy…" autocomplete="off" spellcheck="false" />
+              <button id="btn-toggle-key-vis" class="btn btn-ghost btn-sm" type="button">Show</button>
+            </div>
+            <p class="field-hint">Powers voice understanding (Sinhala/English/Singlish), AI tutoring, and natural Gemini neural voice.</p>
+          </section>
+
+          <!-- Optional Proxy URL -->
+          <section class="settings-section">
+            <label for="input-proxy-url" class="field-label">Optional Cloudflare Worker Proxy URL</label>
+            <input id="input-proxy-url" class="field-input" type="url" placeholder="https://your-worker.your-name.workers.dev" autocomplete="off" spellcheck="false" />
+            <p class="field-hint">For public sharing without exposing an API key. Leave blank to call Gemini directly with your key.</p>
+          </section>
+
+          <div class="settings-grid">
+            <!-- Voice Engine -->
+            <section class="settings-section">
+              <label for="select-voice-engine" class="field-label">Voice Engine</label>
+              <select id="select-voice-engine" class="field-select">
+                <option value="gemini">Gemini Neural Voice (Auto Fallback)</option>
+                <option value="browser">Unlimited Browser Voice (Free)</option>
+              </select>
+            </section>
+
+            <!-- Gemini Female Voice -->
+            <section class="settings-section">
+              <label for="select-gemini-voice" class="field-label">Maya's Gemini Voice</label>
+              <select id="select-gemini-voice" class="field-select">
+                <option value="Kore">Kore — Warm &amp; Clear</option>
+                <option value="Aoede">Aoede — Expressive &amp; Friendly</option>
+                <option value="Leda">Leda — Gentle &amp; Natural</option>
+                <option value="Zephyr">Zephyr — Bright &amp; Energetic</option>
+              </select>
+            </section>
+
+            <!-- 3D Avatar Model -->
+            <section class="settings-section">
+              <label for="select-avatar-model" class="field-label">3D Lady Avatar</label>
+              <select id="select-avatar-model" class="field-select">
+                <option value="./avatars/maya.glb">Maya (Studio Brunette)</option>
+                <option value="./avatars/avaturn.glb">Avaturn (Realistic Female)</option>
+                <option value="custom">Custom Uploaded .GLB</option>
+              </select>
+            </section>
+
+            <!-- Camera Framing -->
+            <section class="settings-section">
+              <label for="select-camera-view" class="field-label">Camera Framing</label>
+              <select id="select-camera-view" class="field-select">
+                <option value="upper">Upper Body (Video Call)</option>
+                <option value="head">Portrait Close-Up</option>
+              </select>
+            </section>
+
+            <!-- Lip-Sync Engine -->
+            <section class="settings-section">
+              <label for="select-lipsync-mode" class="field-label">3D Lip-Sync Engine</label>
+              <select id="select-lipsync-mode" class="field-select">
+                <option value="auto">Auto (HeadAudio + Multi-Band)</option>
+                <option value="analyser">Multi-Band Audio Analyser</option>
+              </select>
+            </section>
+
+            <!-- Speech Rate for Browser Fallback -->
+            <section class="settings-section">
+              <label for="range-speech-rate" class="field-label">Browser Voice Speed: <span id="speech-rate-val">1.0x</span></label>
+              <input id="range-speech-rate" class="field-range" type="range" min="0.75" max="1.3" step="0.05" value="1.0" />
+            </section>
+          </div>
+
+          <!-- Custom GLB Upload -->
+          <section class="settings-section">
+            <label class="field-label">Upload Custom 3D Avatar (.glb with ARKit/Oculus blendshapes)</label>
+            <div class="file-upload-row">
+              <label for="input-custom-glb" class="btn btn-ghost btn-sm file-btn">Choose .glb File</label>
+              <input id="input-custom-glb" type="file" accept=".glb,model/gltf-binary" class="sr-only" />
+              <span id="custom-glb-name" class="field-hint">No custom file loaded</span>
+            </div>
+          </section>
+
+          <!-- Test Lip-Sync Demo -->
+          <section class="settings-section settings-test-box">
+            <div>
+              <p class="field-label">Test 3D Lip-Sync &amp; Voice</p>
+              <p class="field-hint">Hear Maya speak a greeting and test lip-sync (works even without an API key).</p>
+            </div>
+            <button id="btn-test-voice" class="btn btn-ghost btn-sm" type="button">Test Maya Voice</button>
+          </section>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-reset-settings" class="btn btn-ghost" type="button">Clear Key</button>
+          <button id="btn-save-settings" class="btn btn-primary" type="button">Save &amp; Apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

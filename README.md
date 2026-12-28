@@ -1,75 +1,44 @@
-# Maya 3D AI — Interactive 3D Companion & English / Sinhala / Singlish Tutor
+# MAYA // AI CORE — 3D Holographic AI Mastermind & Language Tutor
 
-**Maya 3D AI** is a 100% free, zero-build-step static web application designed for GitHub Pages. It features a real-time 3D lip-synced female avatar powered by **Three.js (`r186`)**, **TalkingHead (`v1.8`)**, **HeadAudio AudioWorklet** + a **universal multi-band Web Audio `AnalyserNode` lip-sync engine**, and the **Google Gemini API** (multimodal audio/text chat + neural female TTS with automatic browser voice fallback).
+**MAYA // AI CORE** is a 100% free, zero-build-step static web application built for GitHub Pages. It pairs an instant-booting (<0.5s), 60fps procedural **3D Holographic Digital AI Mastermind Head** (pure **Three.js** + custom GLSL scanline/Fresnel shaders) with an **ultra-low-latency SSE streaming Gemini conversation engine** supporting English, සිංහල (Sinhala), and Singlish.
 
 ---
 
-## Features
+## Key Features
 
-- **Real 3D Lip-Synced Female Avatar**
-  - Local open-source `.glb` models (`./avatars/maya.glb` default & `./avatars/avaturn.glb` optional) with ARKit & Oculus viseme blendshapes — zero dependency on Ready Player Me.
-  - Upload your own local `.glb` avatar directly in Settings.
-  - Studio lighting, portrait / upper-body video-call camera framing, natural breathing, eye blinking, listening eye contact, and dynamic facial expressions (`happy`, `smile`, `neutral`, `thinking`).
-- **Universal Audio-Driven Lip-Sync (Sinhala, English & Singlish)**
-  - Uses `met4citizen/HeadAudio` AudioWorklet when supported alongside a smooth real-time Web Audio `AnalyserNode` multi-band formant-to-viseme engine (`jawOpen`, `mouthOpen`, `viseme_aa`, `viseme_O`, `viseme_E`, `viseme_I`, `viseme_U`, `viseme_PP`, `viseme_SS`) so Maya's lips move naturally across every Sinhala, English, and Singlish syllable.
-- **Hands-Free Live Call Mode (VAD Auto-Listen) & Manual Mic**
-  - Toggle **Live Call** next to the mic button for true hands-free conversation using Web Audio API `AnalyserNode` Voice Activity Detection (auto-calibrates ambient noise, ignores noise spikes `< 400ms`, auto-sends after `~1.5s` silence, pauses while Maya speaks to prevent echo, and auto-resumes `~400ms` after she finishes).
-  - Manual Tap-to-Start/Stop **or** Hold-to-Talk microphone capture (`MediaRecorder` auto-detecting `audio/webm;codecs=opus` or `audio/mp4` for desktop, Android Chrome, and iOS Safari) when Live Mode is OFF.
-  - Sends recorded audio directly to `gemini-3.5-flash-lite` (customizable anytime in Settings) so you can speak naturally in English, සිංහල, or mixed Singlish.
-  - One-tap **Interrupt / Stop Speaking** while Maya is talking.
-- **User Webcam + Facial Expression Awareness (Multimodal Vision)**
-  - Toggle your webcam from the top bar to show a sleek, draggable mirrored Picture-in-Picture (PiP) preview.
-  - Automatically attaches a lightweight JPEG frame (max width `512px`, quality `0.7`) to each voice or text turn so Maya subtly notices your expressions, mood, or objects shown to the camera like a real video call friend/teacher.
-- **4 Conversation Persona Modes**
-  1. **👩‍🏫 English Teacher (Sinhala Tips)** — Natural spoken English replies + floating Grammar Tip card with simple Sinhala explanations (`සිංහල පැහැදිලි කිරීම`).
-  2. **💬 English Friend** — Casual, encouraging spoken English practice.
-  3. **🇱🇰 Singlish Buddy** — Natural Sri Lankan companion mixing Sinhala and English smoothly.
-  4. **🎯 Roleplay Practice** — Instant presets: *Job Interview*, *Office Meeting*, *Coffee Shop*, *Travel/Airport*, and *Daily Small Talk*.
-- **Natural Female Voice Output**
-  - Uses your single free Gemini API key with `gemini-3.8-flash-tts` (automatic fallback to `gemini-2.5-flash-tts` / `gemini-2.5-flash-preview-tts`) and selectable female voices (`Kore`, `Aoede`, `Leda`, `Zephyr`).
-  - Decodes raw 24kHz 16-bit mono PCM (`audio/L16`) or WAV natively into Web Audio.
-  - Automatic fallback to **Unlimited Browser Voice** (`speechSynthesis`, preferring Microsoft Edge *Thilini* for Sinhala and *Aria / Jenny* for English).
-- **Zero-Setup Hybrid Access & Security**
-  - Zero hardcoded `AIza...` API keys anywhere in the codebase.
-  - Configure `DEFAULT_PROXY_URL` at the top of `js/gemini.js` with your free Cloudflare Worker URL to enable zero-setup **Free Demo Mode** (with daily turn badge) for new visitors, while anyone who saves their own free Gemini API key in Settings automatically switches to direct unlimited personal usage.
+- **Procedural 3D Holographic Digital AI Head (`js/hologramHead.js`)**
+  - Zero `.glb` downloads and zero heavy avatar runtimes — boots in under **0.5 seconds** at locked 60fps on desktop and mobile.
+  - Sculpted translucent holographic head & bust with custom GLSL horizontal scanlines, Fresnel edge glow (`#00f0ff` electric cyan & `#2563eb` neon blue), glowing wireframe overlay, and orbiting neural particle cloud.
+  - Expressive digital eyes with natural periodic blinking, subtle gaze drift, and speaking brightness surge.
+  - Audio-reactive **13-bar holographic mouth waveform matrix + articulated lower jaw** + **48-bar circular audio equalizer halo** + concentric gyroscopic data rings.
+  - **Dynamic AI State Visuals:**
+    - `Idle`: Calm cyan/blue holographic breathing and gentle floating bob.
+    - `Listening`: Vibrant emerald/aqua pulse reacting live to microphone volume.
+    - `Thinking`: Fast-spinning violet/cyan gyro rings + vertical laser scan beam sweeping across the face.
+    - `Speaking`: Bright neon cyan energy surge tightly synced to voice amplitude and mouth articulation.
+- **Ultra-Low-Latency Streaming Live Conversation (~1–1.5s first speech)**
+  - **SSE Streaming (`:streamGenerateContent?alt=sse`)**: Streams replies chunk-by-chunk using a lightweight plain-text format (`[USER]:`, spoken reply, optional `[TIP]:`) with automatic fallback to `:generateContent` for non-SSE proxies.
+  - **Sentence-by-Sentence Voice Pipelining**: Begins speaking Sentence 1 the exact millisecond it completes while Sentence 2 is still streaming.
+  - **Tighter Live VAD & Low-Bitrate Capture**: Default **750ms** silence cutoff (configurable in Settings: Fast `650ms`, Snappy `750ms`, Balanced `850ms`, Relaxed `1200ms`), `24kbps` audio recording, and a crisp Web Audio sci-fi "acknowledge blip" the instant you finish speaking.
+  - **Two Speed-Focused Voice Output Modes** (quick toggle in the top bar + Settings):
+    1. **⚡ Turbo Live Voice (Default — ~0ms TTS delay)**: Browser `speechSynthesis` (auto-selecting Edge *Thilini* for Sinhala and *Aria / Jenny* for English) with syllable-synced holographic mouth envelopes.
+    2. **🎙️ Studio AI Voice (Pipelined Gemini TTS)**: Fires parallel `gemini-3.8-flash-tts` (fallback `gemini-2.5-flash-tts`) requests per sentence into an ordered Web Audio playback queue driving live FFT mouth & halo visualization.
+- **Lightweight Context & Multimodal Vision**
+  - Keeps request history lean (last 6 turns) for minimal prompt latency.
+  - Optional draggable **Webcam PiP** downscales snapshots to max `320px` width (`image/jpeg`, quality `0.6`) for near-zero-latency expression awareness.
+- **4 Conversation Personas & Hybrid Access**
+  - **English Teacher (Sinhala Tips)**, **English Friend**, **Singlish Buddy**, and **Roleplay Practice** (5 scenarios).
+  - Supports both a personal Google Gemini API key (stored strictly in `localStorage`) and a Cloudflare Worker `DEFAULT_PROXY_URL`.
 
 ---
 
 ## Quick Start (Local)
 
-ES modules require an HTTP server (browsers block `importmap` over `file://`). Run any static server from the project root:
-
 ```bash
-# Using Python 3
 python -m http.server 8080
-
-# OR using Node.js
-npx serve . -p 8080
 ```
 
-Then open **http://localhost:8080** in Chrome, Edge, or Safari:
-
-1. Click **Add Free API Key** (or the gear ⚙️ icon in the top-right).
-2. Get a free Google Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
-3. Paste the key and click **Save & Apply**.
-4. Tap or hold the microphone button (or type below) and speak in English, Sinhala, or Singlish!
-
-> Tip: Click **Try Voice Demo** to test Maya's 3D lip-sync and voice immediately even before adding an API key.
-
----
-
-## Deploying to GitHub Pages (100% Free)
-
-1. Push this repository to GitHub (including `./avatars/maya.glb` and `./avatars/avaturn.glb`).
-2. Go to **Repository Settings → Pages**.
-3. Under **Build and deployment**, select **Source: Deploy from a branch**, pick `main` and `/ (root)`, and click **Save**.
-4. Wait ~1 minute and open `https://<your-username>.github.io/<repo-name>/`.
-
----
-
-## Optional: Cloudflare Worker Proxy (For Public Sharing)
-
-To share Maya publicly without asking visitors for an API key, deploy a minimal Cloudflare Worker that injects your `GEMINI_API_KEY` secret and forwards `/v1beta/...` requests to `https://generativelanguage.googleapis.com`, then paste your Worker URL into **Settings → Optional Cloudflare Worker Proxy URL**.
+Open **http://localhost:8080**, click **Try Voice Demo** to preview the 3D hologram immediately, or add your free Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) in Settings.
 
 ---
 
@@ -77,16 +46,13 @@ To share Maya publicly without asking visitors for an API key, deploy a minimal 
 
 ```text
 maya-3d-ai-tutor/
-├── index.html          # App shell, importmap (Three.js r186 + TalkingHead v1.8 + HeadAudio)
+├── index.html          # App shell & lightweight Three.js importmap
 ├── css/
-│   └── styles.css      # Dark glassmorphism mobile-first video-call UI
+│   └── styles.css      # Holographic dark glassmorphism responsive UI
 ├── js/
-│   ├── app.js          # Main UI, MediaRecorder, modes, chat drawer, settings
-│   ├── avatar3d.js     # TalkingHead 3D stage + HeadAudio & Multi-Band Analyser lip-sync
-│   └── gemini.js       # Gemini JSON chat pipeline, Gemini TTS PCM decoder & browser fallback
-├── avatars/
-│   ├── maya.glb        # Default 3D female studio avatar (open-source brunette.glb)
-│   └── avaturn.glb     # Secondary selectable 3D female avatar
+│   ├── app.js          # Streaming UI, VAD Live Mode, SpeechPipeline, settings
+│   ├── hologramHead.js # Procedural Three.js 3D Holographic AI Head & GLSL shaders
+│   └── gemini.js       # SSE streaming Gemini client, parser & pipelined TTS
 ├── .gitignore
 └── README.md
 ```

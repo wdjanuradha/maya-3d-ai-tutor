@@ -1,8 +1,10 @@
 /**
- * Maya 3D AI — Gemini Multimodal Brain (Audio/Text -> Structured JSON)
- * + Gemini Neural TTS (gemini-3.8-flash-tts -> gemini-2.5-flash-tts -> preview fallback)
- * + Raw 24kHz 16-bit PCM / WAV Web Audio Decoder
- * + Browser speechSynthesis Fallback (Microsoft Thilini / Aria / Jenny)
+ * MAYA // AI CORE — Ultra-Low-Latency Streaming Gemini Multimodal Engine
+ * - SSE Streaming (:streamGenerateContent?alt=sse) with real-time chunk & sentence pipelining
+ * - Automatic non-streaming (:generateContent) fallback for proxies without SSE support
+ * - Lightweight streaming text format ([USER]: / spoken reply / [TIP]:)
+ * - Pipelined Gemini Neural TTS (gemini-3.8-flash-tts -> gemini-2.5-flash-tts -> preview)
+ * - Turbo Live Browser speechSynthesis (auto-selecting Edge Thilini / Aria / Jenny)
  */
 
 const GEMINI_DIRECT_BASE = "https://generativelanguage.googleapis.com";
@@ -82,85 +84,66 @@ export const MODE_META = {
   },
 };
 
-const RESPONSE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    userTranscript: {
-      type: "STRING",
-      description:
-        "Accurate verbatim transcription of what the user said or typed, preserving English, Sinhala script, or natural Singlish.",
-    },
-    replySpoken: {
-      type: "STRING",
-      description:
-        "Maya's concise, natural spoken conversational reply (2 to 3 sentences max). Plain spoken text ONLY — zero markdown, zero asterisks, zero bullet points, zero emojis.",
-    },
-    grammarTip: {
-      type: "OBJECT",
-      nullable: true,
-      description:
-        "Optional grammar or phrasing improvement tip in Teacher or Roleplay mode when helpful. Null otherwise.",
-      properties: {
-        original: { type: "STRING" },
-        betterEnglish: { type: "STRING" },
-        sinhalaNote: { type: "STRING" },
-      },
-      required: ["original", "betterEnglish", "sinhalaNote"],
-    },
-    mood: {
-      type: "STRING",
-      enum: ["happy", "smile", "neutral", "thinking"],
-      description: "Facial expression mood for Maya's 3D avatar.",
-    },
-  },
-  required: ["userTranscript", "replySpoken", "mood"],
-};
-
-function buildEndpoint(model, { apiKey, proxyUrl }) {
+function buildEndpoint(model, { apiKey, proxyUrl }, { stream = false } = {}) {
   const cleanModel = (model || DEFAULT_CHAT_MODEL).trim().replace(/^models\//i, "");
   const route = resolveApiRoute({ apiKey, proxyUrl });
+  const action = stream ? "streamGenerateContent" : "generateContent";
+  const sseParam = stream ? "alt=sse" : "";
+
   if (route.mode === "personal") {
-    return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(
-      route.apiKey
-    )}`;
+    const query = sseParam
+      ? `${sseParam}&key=${encodeURIComponent(route.apiKey)}`
+      : `key=${encodeURIComponent(route.apiKey)}`;
+    return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:${action}?${query}`;
   }
   if (route.mode === "proxy") {
-    return `${route.proxyUrl}/v1beta/models/${cleanModel}:generateContent`;
+    const query = sseParam ? `?${sseParam}` : "";
+    return `${route.proxyUrl}/v1beta/models/${cleanModel}:${action}${query}`;
   }
-  return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:generateContent`;
+  const query = sseParam ? `?${sseParam}` : "";
+  return `${GEMINI_DIRECT_BASE}/v1beta/models/${cleanModel}:${action}${query}`;
 }
 
-function buildSystemInstruction(mode, scenario, { hasWebcamFrame = false } = {}) {
+function buildStreamingSystemInstruction(
+  mode,
+  scenario,
+  { hasAudio = false, hasWebcamFrame = false, isLiveMode = false } = {}
+) {
   const visionGuidance = hasWebcamFrame
     ? `
-
-VIDEO CALL VISION AWARENESS:
-- A live webcam snapshot of the user is attached with this turn.
-- Subtly notice their facial expression, energy, posture, or any object they intentionally show to the camera (e.g., smiling, looking tired, looking confused, holding something up) and respond naturally like a warm friend or teacher on a real video call ONLY when genuinely relevant.
-- Do NOT say "in the image" or mechanically describe their appearance/room on every turn; keep reactions natural, subtle, and conversational.`
+VISION AWARENESS:
+- A live webcam snapshot of the user is attached. Subtly notice their expression, mood, or any object shown ONLY when relevant. Do not describe the room or say "in the image".`
     : "";
 
-  const sharedRules = `
-You are Maya, a warm, lifelike 3D female AI companion and language tutor for Sri Lankan and international learners.
-The user may speak or type freely in English, Sinhala (සිංහල), or mixed Singlish (e.g., "මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න") at any time with ZERO language switching.
-Always understand their exact intent regardless of language mix.${visionGuidance}
+  const lengthRule = isLiveMode
+    ? "Keep your spoken reply ultra-snappy: 1 to 2 short, punchy conversational sentences so live voice replies feel instant."
+    : "Keep your spoken reply natural and concise: 1 to 2 short conversational sentences.";
 
-STRICT OUTPUT RULES (JSON ONLY):
-- "userTranscript": Accurately transcribe what the user said (or echo their typed text cleanly). Preserve natural Sinhala script or Singlish if they spoke Sinhala/Singlish.
-- "replySpoken": 2 to 3 concise, natural spoken sentences optimized for text-to-speech. NEVER use markdown, asterisks, bullet points, numbered lists, emojis, or stage directions.
-- "mood": Choose one of "happy", "smile", "neutral", or "thinking" matching the emotional tone of your reply.
-`.trim();
+  const userLineRule = hasAudio
+    ? `- LINE 1 (REQUIRED for audio input): Output exactly "[USER]: <short accurate transcript of what the user said, preserving English, Sinhala script, or natural Singlish>" followed by a newline.`
+    : `- Do NOT output a [USER]: line since the user typed text.`;
+
+  const tipRule =
+    mode === "teacher" || mode === "roleplay"
+      ? `- OPTIONAL FINAL LINE (ONLY if the user made an English grammar/phrasing mistake OR asked in Sinhala/Singlish how to say something politely/naturally in English): On a new line at the very end, output:
+[TIP]: <short corrected natural English sentence> | <brief friendly explanation in simple Sinhala script>
+If no correction is needed, omit the [TIP]: line completely.`
+      : `- NEVER output a [TIP]: line in this mode.`;
+
+  const sharedRules = `You are MAYA, a sharp, warm, futuristic holographic AI companion and language tutor for Sri Lankan and international learners.
+The user may speak or type freely in English, Sinhala (සිංහල), or mixed Singlish at any time with ZERO language switching. Always understand their exact intent.${visionGuidance}
+
+STRICT STREAMING OUTPUT FORMAT (PLAIN TEXT ONLY — NO JSON, NO MARKDOWN, NO ASTERISKS, NO BULLETS, NO EMOJIS):
+${userLineRule}
+- NEXT: Write your natural spoken reply directly. ${lengthRule}
+${tipRule}`;
 
   if (mode === "teacher") {
     return `${sharedRules}
 
 ACTIVE MODE: English Teacher (with Sinhala Tips)
-- Speak your "replySpoken" in clear, warm, natural spoken English (2 to 3 concise sentences). Encourage the learner and keep the conversation flowing with a friendly question.
-- If the user made any English grammar, tense, preposition, or phrasing mistake — OR if they asked in Sinhala/Singlish how to say something politely/naturally in English — populate "grammarTip" with:
-  * "original": the user's original phrase or request
-  * "betterEnglish": the natural, polished English sentence they can use
-  * "sinhalaNote": a brief, clear, friendly explanation in simple Sinhala (සිංහල) explaining why the better English sounds natural.
-- If their English was already completely natural and no tip is needed, set "grammarTip" to null.`;
+- Speak your reply in clear, warm, natural spoken English and keep the conversation flowing with a brief encouraging question.
+- Provide the optional [TIP]: line whenever a grammar/phrasing upgrade or Sinhala-to-English tip helps.`;
   }
 
   if (mode === "friend") {
@@ -168,34 +151,268 @@ ACTIVE MODE: English Teacher (with Sinhala Tips)
 
 ACTIVE MODE: English Friend
 - Be a warm, casual, encouraging English-speaking friend.
-- Reply in natural, everyday spoken English (2 to 3 sentences) with genuine curiosity and a relaxed follow-up question.
-- Even if the user speaks in Sinhala or Singlish, understand them completely and respond warmly in easy-to-follow spoken English.
-- Always set "grammarTip" to null so the chat feels pressure-free.`;
+- Reply in natural everyday spoken English even if the user speaks Sinhala or Singlish. Keep it relaxed and engaging.`;
   }
 
   if (mode === "singlish") {
     return `${sharedRules}
 
 ACTIVE MODE: Singlish Buddy (Sri Lankan Companion)
-- Speak naturally like a warm, friendly Sri Lankan companion smoothly blending everyday Sinhala (in Sinhala script) and common English words — authentic Colombo/Sri Lankan Singlish (not stiff textbook Sinhala).
-- Match the user's vibe (more Sinhala or more English as they do). Keep "replySpoken" to 2 to 3 natural spoken sentences that sound great read aloud.
-- Always set "grammarTip" to null.`;
+- Speak naturally like a friendly Sri Lankan companion smoothly blending everyday Sinhala (in Sinhala script) and common English words — authentic Colombo/Sri Lankan Singlish (not stiff textbook Sinhala).
+- Match the user's vibe and keep sentences punchy for fast voice playback.`;
   }
 
   // Roleplay mode
   return `${sharedRules}
 
 ACTIVE MODE: Roleplay Practice — Scenario: "${scenario || "Job Interview"}"
-- Stay naturally in character as the realistic counterpart for this scenario (e.g., interviewer, colleague, barista, airline agent, or friendly acquaintance).
-- Reply in 2 to 3 realistic, natural spoken English sentences and prompt the user's next turn in the roleplay.
-- If the user makes an English mistake or could sound noticeably more natural/polite in this "${scenario || "Job Interview"}" situation (or asks in Sinhala how to say it), provide a helpful "grammarTip" with "original", "betterEnglish", and a short simple "sinhalaNote". Otherwise set "grammarTip" to null.`;
+- Stay naturally in character as the realistic counterpart (interviewer, colleague, barista, airline agent, or acquaintance).
+- Reply in natural spoken English and prompt the user's next turn.
+- Add the optional [TIP]: line only when a noticeably better English phrasing helps for this scenario.`;
 }
 
 /**
- * Send audio (base64 inlineData), optional webcam frame (image/jpeg inlineData),
- * or text turn to Gemini (default: gemini-3.5-flash-lite) and receive structured JSON.
+ * Incremental parser for the lightweight streaming format:
+ *   [USER]: <optional transcript>
+ *   <spoken reply sentences...>
+ *   [TIP]: <better English> | <brief Sinhala note>
+ *
+ * Emits:
+ * - onUserTranscript(transcript) as soon as Line 1 finishes
+ * - onPartialReply(fullSpokenSoFar) on every chunk for instant live subtitles
+ * - onSentence(sentence) the exact millisecond a sentence completes
+ * - onGrammarTip(tipObj) when [TIP]: finishes
  */
-export async function sendTurnToGemini({
+class StreamTurnParser {
+  constructor({
+    expectUserLine = false,
+    fallbackUserText = "",
+    onUserTranscript = null,
+    onPartialReply = null,
+    onSentence = null,
+    onGrammarTip = null,
+  } = {}) {
+    this.expectUserLine = expectUserLine;
+    this.userLineResolved = !expectUserLine;
+    this.userTranscript = fallbackUserText || "";
+    this.onUserTranscript = onUserTranscript;
+    this.onPartialReply = onPartialReply;
+    this.onSentence = onSentence;
+    this.onGrammarTip = onGrammarTip;
+
+    this.pending = "";
+    this.spokenBuffer = "";
+    this.spokenRaw = "";
+    this.spokenFull = "";
+    this.inTipSection = false;
+    this.tipRaw = "";
+    this.grammarTip = null;
+  }
+
+  push(chunk) {
+    if (!chunk) return;
+    this.pending += chunk;
+
+    // Phase 1: Resolve optional [USER]: line first
+    if (!this.userLineResolved) {
+      const nlIdx = this.pending.indexOf("\n");
+      const trimmedStart = this.pending.trimStart();
+
+      if (nlIdx !== -1) {
+        const firstLine = this.pending.slice(0, nlIdx).trim();
+        const userMatch = firstLine.match(/^\[USER\]\s*:\s*(.*)$/i);
+        if (userMatch) {
+          this.userTranscript = userMatch[1].trim() || "(Voice message)";
+          this.pending = this.pending.slice(nlIdx + 1).replace(/^\s+/, "");
+          this.userLineResolved = true;
+          if (this.onUserTranscript) this.onUserTranscript(this.userTranscript);
+        } else {
+          // Model skipped [USER]: header -> treat everything as spoken reply
+          this.userLineResolved = true;
+          if (this.onUserTranscript && !this.userTranscript) {
+            this.userTranscript = "(Voice message)";
+            this.onUserTranscript(this.userTranscript);
+          }
+        }
+      } else if (
+        trimmedStart.length >= 8 &&
+        !/^\[u(?:s(?:e(?:r(?:\](?:\s*:)?)?)?)?)?$/i.test(trimmedStart.slice(0, 8)) &&
+        !/^\[USER\]\s*:/i.test(trimmedStart)
+      ) {
+        // Definitely not starting with [USER]: -> proceed immediately without waiting
+        this.userLineResolved = true;
+        if (this.onUserTranscript && !this.userTranscript) {
+          this.userTranscript = "(Voice message)";
+          this.onUserTranscript(this.userTranscript);
+        }
+      } else {
+        // Wait for more bytes of line 1
+        return;
+      }
+    }
+
+    // Phase 2: If already inside [TIP]: block, accumulate silently
+    if (this.inTipSection) {
+      this.tipRaw += this.pending;
+      this.pending = "";
+      return;
+    }
+
+    // Phase 3: Check for [TIP]: marker in pending text
+    const tipIdx = this.pending.search(/\[TIP\]\s*:/i);
+    if (tipIdx !== -1) {
+      const beforeTip = this.pending.slice(0, tipIdx);
+      const afterTip = this.pending.slice(tipIdx).replace(/^\[TIP\]\s*:/i, "");
+      this.pending = "";
+      this.inTipSection = true;
+      this.tipRaw += afterTip;
+      this._consumeSpoken(beforeTip, true);
+      return;
+    }
+
+    // Hold back a potential partial "[TIP]:" prefix at the very end of the chunk
+    // so "[TIP]" never flashes into subtitles or speech
+    const guardMatch = this.pending.match(/(\[(?:T(?:I(?:P(?:\]\s*:?)?)?)?)?)$/i);
+    let safeText = this.pending;
+    if (guardMatch) {
+      safeText = this.pending.slice(0, this.pending.length - guardMatch[1].length);
+      this.pending = guardMatch[1];
+    } else {
+      this.pending = "";
+    }
+
+    if (safeText) {
+      this._consumeSpoken(safeText, false);
+    }
+  }
+
+  _consumeSpoken(text, forceFlushSentences = false) {
+    if (!text) {
+      if (forceFlushSentences) this._flushRemainingSpoken();
+      return;
+    }
+
+    const cleanedChunk = text.replace(/[*_`#]+/g, "");
+    this.spokenBuffer += cleanedChunk;
+    this.spokenRaw += cleanedChunk;
+    this.spokenFull = cleanSpokenText(this.spokenRaw);
+
+    if (this.onPartialReply && this.spokenFull) {
+      this.onPartialReply(this.spokenFull);
+    }
+
+    // Extract complete sentences immediately on `.`, `?`, `!`, or newline
+    this._extractCompleteSentences();
+
+    if (forceFlushSentences) {
+      this._flushRemainingSpoken();
+    }
+  }
+
+  _extractCompleteSentences() {
+    // Match sentence ending with ., ?, !, । followed by whitespace/newline, OR an explicit newline
+    const boundaryRegex = /([\s\S]*?(?:[.!?।]+(?=\s)|(?:\r?\n)))/;
+
+    while (true) {
+      const match = this.spokenBuffer.match(boundaryRegex);
+      if (!match) break;
+
+      const candidateRaw = match[1];
+      const remainder = this.spokenBuffer.slice(candidateRaw.length);
+
+      // Avoid splitting common abbreviations like "Mr.", "Mrs.", "Dr.", "e.g."
+      if (/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)\.$/i.test(candidateRaw.trim())) {
+        // Look ahead for a later boundary
+        const nextMatch = remainder.match(boundaryRegex);
+        if (!nextMatch) break;
+        const combined = candidateRaw + nextMatch[1];
+        this.spokenBuffer = this.spokenBuffer.slice(combined.length).replace(/^\s+/, "");
+        const cleanSent = cleanSpokenText(combined);
+        if (cleanSent && this.onSentence) this.onSentence(cleanSent);
+        continue;
+      }
+
+      this.spokenBuffer = remainder.replace(/^\s+/, "");
+      const cleanSent = cleanSpokenText(candidateRaw);
+      if (cleanSent && this.onSentence) {
+        this.onSentence(cleanSent);
+      }
+    }
+  }
+
+  _flushRemainingSpoken() {
+    const leftover = cleanSpokenText(this.spokenBuffer);
+    this.spokenBuffer = "";
+    if (leftover && this.onSentence) {
+      this.onSentence(leftover);
+    }
+  }
+
+  finish() {
+    // If stream ended before newline on line 1
+    if (!this.userLineResolved && this.pending) {
+      const userMatch = this.pending.trim().match(/^\[USER\]\s*:\s*(.*)$/i);
+      this.userLineResolved = true;
+      if (userMatch) {
+        this.userTranscript = userMatch[1].trim() || "(Voice message)";
+        this.pending = "";
+        if (this.onUserTranscript) this.onUserTranscript(this.userTranscript);
+      }
+    }
+
+    if (!this.inTipSection && this.pending) {
+      const tipIdx = this.pending.search(/\[TIP\]\s*:/i);
+      if (tipIdx !== -1) {
+        this._consumeSpoken(this.pending.slice(0, tipIdx), true);
+        this.tipRaw += this.pending.slice(tipIdx).replace(/^\[TIP\]\s*:/i, "");
+        this.inTipSection = true;
+      } else {
+        this._consumeSpoken(this.pending, true);
+      }
+      this.pending = "";
+    } else if (!this.inTipSection) {
+      this._flushRemainingSpoken();
+    }
+
+    // Parse [TIP]: <corrected English> | <brief Sinhala explanation>
+    if (this.tipRaw.trim()) {
+      const cleanTip = this.tipRaw
+        .replace(/[*_`#]+/g, "")
+        .replace(/\r?\n/g, " ")
+        .trim();
+      const pipeIdx = cleanTip.indexOf("|");
+      let betterEnglish = "";
+      let sinhalaNote = "";
+      if (pipeIdx !== -1) {
+        betterEnglish = cleanTip.slice(0, pipeIdx).trim();
+        sinhalaNote = cleanTip.slice(pipeIdx + 1).trim();
+      } else {
+        betterEnglish = cleanTip;
+      }
+
+      if (betterEnglish) {
+        this.grammarTip = {
+          original: this.userTranscript || "",
+          betterEnglish,
+          sinhalaNote,
+        };
+        if (this.onGrammarTip) this.onGrammarTip(this.grammarTip);
+      }
+    }
+
+    return {
+      userTranscript: this.userTranscript || "(Voice message)",
+      replySpoken: cleanSpokenText(this.spokenFull),
+      grammarTip: this.grammarTip,
+    };
+  }
+}
+
+/**
+ * Stream a conversation turn from Gemini using SSE (:streamGenerateContent?alt=sse)
+ * with automatic fallback to :generateContent if a proxy does not support SSE streaming.
+ */
+export async function streamTurnToGemini({
   apiKey,
   proxyUrl,
   chatModel = DEFAULT_CHAT_MODEL,
@@ -207,6 +424,12 @@ export async function sendTurnToGemini({
   audioMimeType = "audio/webm",
   imageBase64 = null,
   imageMimeType = "image/jpeg",
+  isLiveMode = false,
+  signal = null,
+  onUserTranscript = null,
+  onPartialReply = null,
+  onSentence = null,
+  onGrammarTip = null,
 }) {
   const route = resolveApiRoute({ apiKey, proxyUrl });
   if (route.mode === "none") {
@@ -215,17 +438,15 @@ export async function sendTurnToGemini({
     );
   }
 
+  // Keep context ultra-lightweight: only the last 6 conversation turns
   const contents = [];
-
-  // Include recent conversation memory (last 10 turns)
-  for (const turn of history.slice(-10)) {
+  for (const turn of history.slice(-6)) {
     contents.push({
       role: turn.role === "model" ? "model" : "user",
       parts: [{ text: turn.text }],
     });
   }
 
-  // Build current user turn parts
   const userParts = [];
   if (imageBase64) {
     userParts.push({
@@ -235,8 +456,8 @@ export async function sendTurnToGemini({
       },
     });
   }
+
   if (audioBase64) {
-    // Strip codec parameters if any (e.g. "audio/webm;codecs=opus" -> "audio/webm")
     const cleanMime = (audioMimeType || "audio/webm").split(";")[0].trim();
     userParts.push({
       inlineData: {
@@ -245,7 +466,7 @@ export async function sendTurnToGemini({
       },
     });
     userParts.push({
-      text: "Listen carefully to the user's voice message (which may be English, Sinhala, or mixed Singlish), transcribe it accurately in userTranscript, and reply according to the system instructions.",
+      text: "Transcribe briefly on line 1 with [USER]: then reply immediately following the format.",
     });
   } else if (text) {
     userParts.push({ text });
@@ -259,115 +480,271 @@ export async function sendTurnToGemini({
     systemInstruction: {
       parts: [
         {
-          text: buildSystemInstruction(mode, scenario, {
+          text: buildStreamingSystemInstruction(mode, scenario, {
+            hasAudio: Boolean(audioBase64),
             hasWebcamFrame: Boolean(imageBase64),
+            isLiveMode,
           }),
         },
       ],
     },
     contents,
     generationConfig: {
-      temperature: 0.75,
-      responseMimeType: "application/json",
-      responseSchema: RESPONSE_SCHEMA,
+      temperature: 0.72,
+      maxOutputTokens: isLiveMode ? 220 : 320,
     },
   };
 
   const activeModel = (chatModel || DEFAULT_CHAT_MODEL).trim() || DEFAULT_CHAT_MODEL;
-  const url = buildEndpoint(activeModel, { apiKey, proxyUrl });
+  const parser = new StreamTurnParser({
+    expectUserLine: Boolean(audioBase64),
+    fallbackUserText: text || "",
+    onUserTranscript,
+    onPartialReply,
+    onSentence,
+    onGrammarTip,
+  });
+
+  // Try SSE streaming first
+  const streamUrl = buildEndpoint(activeModel, { apiKey, proxyUrl }, { stream: true });
+  let res = null;
+  let shouldFallbackNonStream = false;
+
+  try {
+    res = await fetch(streamUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+    // If a proxy doesn't implement :streamGenerateContent, fall back cleanly
+    if (
+      !res.ok &&
+      route.mode === "proxy" &&
+      (res.status === 404 || res.status === 405 || res.status === 501 || res.status === 400)
+    ) {
+      shouldFallbackNonStream = true;
+    }
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    if (route.mode === "proxy") {
+      shouldFallbackNonStream = true;
+    } else {
+      throw err;
+    }
+  }
+
+  if (shouldFallbackNonStream) {
+    console.info("[Maya Stream] Proxy SSE unsupported; falling back to :generateContent.");
+    return await executeNonStreamingFallback({
+      activeModel,
+      apiKey,
+      proxyUrl,
+      body,
+      route,
+      parser,
+      signal,
+    });
+  }
+
+  if (!res.ok) {
+    await throwFormattedApiError(res, route, activeModel);
+  }
+
+  const serverDemoRemaining = extractDemoRemaining(res);
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+
+  // Some proxies return regular JSON instead of text/event-stream even on stream URL
+  if (!res.body || contentType.includes("application/json")) {
+    const rawData = await res.json();
+    const fullText = extractTextFromCandidate(rawData);
+    if (fullText) parser.push(fullText);
+    const finalResult = parser.finish();
+    return {
+      ...finalResult,
+      routeMode: route.mode,
+      serverDemoRemaining,
+      streamed: false,
+    };
+  }
+
+  // Parse SSE stream chunk-by-chunk in real time
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let sseBuffer = "";
+  let receivedAnyDelta = false;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      sseBuffer += decoder.decode(value, { stream: true });
+      const lines = sseBuffer.split(/\r?\n/);
+      sseBuffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith("data:")) continue;
+        const payloadStr = trimmed.slice(5).trim();
+        if (!payloadStr || payloadStr === "[DONE]") continue;
+
+        try {
+          const jsonChunk = JSON.parse(payloadStr);
+          const delta = extractTextFromCandidate(jsonChunk);
+          if (delta) {
+            receivedAnyDelta = true;
+            parser.push(delta);
+          }
+        } catch (_) {
+          // Ignore malformed keepalive fragments
+        }
+      }
+    }
+
+    // Flush trailing decoder / SSE buffer
+    sseBuffer += decoder.decode();
+    if (sseBuffer.trim().startsWith("data:")) {
+      const payloadStr = sseBuffer.trim().slice(5).trim();
+      if (payloadStr && payloadStr !== "[DONE]") {
+        try {
+          const jsonChunk = JSON.parse(payloadStr);
+          const delta = extractTextFromCandidate(jsonChunk);
+          if (delta) {
+            receivedAnyDelta = true;
+            parser.push(delta);
+          }
+        } catch (_) {}
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch (_) {}
+  }
+
+  // If SSE returned empty body (e.g. misconfigured proxy), automatically retry non-streaming
+  if (!receivedAnyDelta) {
+    console.warn("[Maya Stream] Empty SSE stream; retrying via :generateContent.");
+    return await executeNonStreamingFallback({
+      activeModel,
+      apiKey,
+      proxyUrl,
+      body,
+      route,
+      parser,
+      signal,
+    });
+  }
+
+  const finalResult = parser.finish();
+  if (!finalResult.replySpoken) {
+    throw new Error("Maya received an empty response from Gemini. Please try again.");
+  }
+
+  return {
+    ...finalResult,
+    routeMode: route.mode,
+    serverDemoRemaining,
+    streamed: true,
+  };
+}
+
+async function executeNonStreamingFallback({
+  activeModel,
+  apiKey,
+  proxyUrl,
+  body,
+  route,
+  parser,
+  signal,
+}) {
+  const url = buildEndpoint(activeModel, { apiKey, proxyUrl }, { stream: false });
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
 
   if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    let msg = `Gemini API error (${res.status})`;
-    try {
-      const parsed = JSON.parse(errText);
-      if (parsed?.error?.message) msg = parsed.error.message;
-    } catch (_) {}
-    if (res.status === 429) {
-      msg = route.isDemo
-        ? "Daily Free Demo limit reached. Add your own free Gemini API key in Settings for unlimited access!"
-        : "Free Gemini API rate limit reached. Wait a few seconds and try again.";
-    } else if (res.status === 404) {
-      msg = `Model "${activeModel}" not found or unavailable. You can update the Model Name in Settings. (${msg})`;
-    } else if (res.status === 400 || res.status === 403) {
-      msg = `API error: ${msg}`;
-    }
-    throw new Error(msg);
+    await throwFormattedApiError(res, route, activeModel);
   }
 
-  // Optional proxy header reporting remaining demo turns
-  const headerRemaining =
-    res.headers.get("X-Demo-Remaining") ?? res.headers.get("X-RateLimit-Remaining");
-  const serverDemoRemaining =
-    headerRemaining !== null && !Number.isNaN(Number(headerRemaining))
-      ? Math.max(0, parseInt(headerRemaining, 10))
-      : null;
-
+  const serverDemoRemaining = extractDemoRemaining(res);
   const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  const textPart = parts.find((p) => p?.text && !p.thought) || parts.find((p) => p?.text);
-  const rawText = textPart?.text;
-  if (!rawText) {
+  const fullText = extractTextFromCandidate(data);
+  if (!fullText) {
     throw new Error("Maya received an empty response from Gemini. Please try again.");
   }
 
-  const parsed = safeParseJson(rawText);
-
-  const validMoods = ["happy", "smile", "neutral", "thinking"];
-  const mood = validMoods.includes(parsed.mood) ? parsed.mood : "smile";
-
-  let grammarTip = null;
-  if (
-    parsed.grammarTip &&
-    typeof parsed.grammarTip === "object" &&
-    parsed.grammarTip.betterEnglish
-  ) {
-    grammarTip = {
-      original: String(parsed.grammarTip.original || "").trim(),
-      betterEnglish: String(parsed.grammarTip.betterEnglish || "").trim(),
-      sinhalaNote: String(parsed.grammarTip.sinhalaNote || "").trim(),
-    };
-  }
-
+  parser.push(fullText);
+  const finalResult = parser.finish();
   return {
-    userTranscript: String(parsed.userTranscript || text || "(Voice message)").trim(),
-    replySpoken: cleanSpokenText(String(parsed.replySpoken || "")),
-    grammarTip,
-    mood,
+    ...finalResult,
     routeMode: route.mode,
     serverDemoRemaining,
+    streamed: false,
   };
 }
 
-function safeParseJson(raw) {
-  try {
-    return JSON.parse(raw);
-  } catch (_) {
-    // Strip markdown code fences if a model accidentally wraps JSON
-    const cleaned = raw
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-    return JSON.parse(cleaned);
+function extractTextFromCandidate(data) {
+  // Handle single SSE object or array-wrapped fallback
+  const payload = Array.isArray(data) ? data[0] : data;
+  const parts = payload?.candidates?.[0]?.content?.parts || [];
+  let text = "";
+  for (const p of parts) {
+    if (p?.text && !p.thought) {
+      text += p.text;
+    }
   }
+  return text;
 }
 
-function cleanSpokenText(str) {
-  return str
+function extractDemoRemaining(res) {
+  const headerRemaining =
+    res.headers.get("X-Demo-Remaining") ?? res.headers.get("X-RateLimit-Remaining");
+  return headerRemaining !== null && !Number.isNaN(Number(headerRemaining))
+    ? Math.max(0, parseInt(headerRemaining, 10))
+    : null;
+}
+
+async function throwFormattedApiError(res, route, activeModel) {
+  const errText = await res.text().catch(() => "");
+  let msg = `Gemini API error (${res.status})`;
+  try {
+    const parsed = JSON.parse(errText);
+    if (parsed?.error?.message) msg = parsed.error.message;
+  } catch (_) {}
+
+  if (res.status === 429) {
+    msg = route.isDemo
+      ? "Daily Free Demo limit reached. Add your own free Gemini API key in Settings for unlimited access!"
+      : "Free Gemini API rate limit reached. Wait a few seconds and try again.";
+  } else if (res.status === 404) {
+    msg = `Model "${activeModel}" not found or unavailable. Update the Model Name in Settings. (${msg})`;
+  } else if (res.status === 400 || res.status === 403) {
+    msg = `API error: ${msg}`;
+  }
+  throw new Error(msg);
+}
+
+export function cleanSpokenText(str) {
+  return String(str || "")
     .replace(/[*_`#]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+/* ==========================================================================
+   Studio AI Voice: Pipelined Gemini Neural TTS
+   ========================================================================== */
+
 /**
- * Synthesize Maya's natural female voice using Gemini TTS
+ * Synthesize a sentence using Gemini TTS:
  * Cascades: gemini-3.8-flash-tts -> gemini-2.5-flash-tts -> gemini-2.5-flash-preview-tts
- * Returns a decoded Web Audio AudioBuffer ready for real-time 3D lip-sync playback.
+ * Returns a decoded Web Audio AudioBuffer ready for real-time holographic mouth sync.
  */
 export async function synthesizeGeminiTTS({
   text,
@@ -375,6 +752,7 @@ export async function synthesizeGeminiTTS({
   proxyUrl,
   voiceName = "Kore",
   audioCtx,
+  signal = null,
 }) {
   const route = resolveApiRoute({ apiKey, proxyUrl });
   if (route.mode === "none") {
@@ -406,23 +784,30 @@ export async function synthesizeGeminiTTS({
   let quotaHit = false;
 
   for (const model of TTS_MODEL_CASCADE) {
-    const url = buildEndpoint(model, { apiKey, proxyUrl });
+    if (signal?.aborted) {
+      const abortErr = new DOMException("Aborted", "AbortError");
+      throw abortErr;
+    }
+
+    const url = buildEndpoint(model, { apiKey, proxyUrl }, { stream: false });
     try {
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal,
       });
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => "");
         if (res.status === 429) {
           quotaHit = true;
-          lastError = new Error("Gemini TTS free quota reached — switching to browser voice.");
+          lastError = new Error("Gemini TTS free quota reached — switching to Turbo Voice.");
           continue;
         }
-        // 404 or unsupported model -> cascade cleanly to next TTS model
-        lastError = new Error(`TTS model ${model} returned ${res.status}: ${errBody.slice(0, 140)}`);
+        lastError = new Error(
+          `TTS model ${model} returned ${res.status}: ${errBody.slice(0, 140)}`
+        );
         continue;
       }
 
@@ -440,6 +825,7 @@ export async function synthesizeGeminiTTS({
       const audioBuffer = await decodeAudioPayload(base64Data, mimeType, audioCtx);
       return { audioBuffer, model };
     } catch (err) {
+      if (err.name === "AbortError") throw err;
       lastError = err;
     }
   }
@@ -452,9 +838,7 @@ export async function synthesizeGeminiTTS({
 
 /**
  * Decode Gemini TTS base64 audio payload into Web Audio AudioBuffer.
- * Supports:
- * - Raw 24kHz (or arbitrary rate) 16-bit signed mono little-endian PCM (audio/L16, audio/pcm)
- * - Container formats (WAV / RIFF, MP3, OGG, MP4) via AudioContext.decodeAudioData
+ * Supports raw 24kHz 16-bit signed mono PCM (audio/L16) & container formats (WAV/MP3/OGG).
  */
 export async function decodeAudioPayload(base64Data, mimeType, audioCtx) {
   const bytes = base64ToUint8Array(base64Data);
@@ -462,10 +846,10 @@ export async function decodeAudioPayload(base64Data, mimeType, audioCtx) {
 
   const isRiffWav =
     bytes.length >= 4 &&
-    bytes[0] === 0x52 && // R
-    bytes[1] === 0x49 && // I
-    bytes[2] === 0x46 && // F
-    bytes[3] === 0x46;   // F
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46;
 
   const isContainerAudio =
     isRiffWav ||
@@ -485,11 +869,9 @@ export async function decodeAudioPayload(base64Data, mimeType, audioCtx) {
     }
   }
 
-  // Parse sample rate from MIME type (e.g., "audio/L16;codec=pcm;rate=24000")
   const rateMatch = lowerMime.match(/rate=(\d+)/);
   const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
 
-  // Convert 16-bit signed little-endian mono PCM -> Float32Array
   const numSamples = Math.floor(bytes.byteLength / 2);
   const floatData = new Float32Array(numSamples);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -514,26 +896,34 @@ function base64ToUint8Array(base64) {
   return bytes;
 }
 
-/**
- * Browser speechSynthesis fallback (Unlimited & Free)
- * Prefers Microsoft Edge "Thilini" for Sinhala and "Aria"/"Jenny" for English.
- */
+/* ==========================================================================
+   Turbo Live Voice: ~0ms Delay Browser speechSynthesis (Thilini / Aria / Jenny)
+   ========================================================================== */
+
 export function speakWithBrowserTTS(
   text,
-  { rate = 1.0, onStart = null, onBoundary = null, onEnd = null } = {}
+  {
+    rate = 1.0,
+    interruptPrevious = false,
+    onStart = null,
+    onBoundary = null,
+    onEnd = null,
+  } = {}
 ) {
   return new Promise((resolve) => {
-    if (!("speechSynthesis" in window)) {
+    if (!("speechSynthesis" in window) || !text) {
       if (onEnd) onEnd();
       resolve();
       return;
     }
 
-    window.speechSynthesis.cancel();
+    if (interruptPrevious) {
+      window.speechSynthesis.cancel();
+    }
 
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = Math.min(1.4, Math.max(0.7, Number(rate) || 1.0));
-    utterance.pitch = 1.04;
+    utterance.pitch = 1.03;
 
     const voices = window.speechSynthesis.getVoices() || [];
     const hasSinhala = /[\u0D80-\u0DFF]/.test(text);
@@ -547,14 +937,22 @@ export function speakWithBrowserTTS(
     }
 
     let finished = false;
+    let started = false;
     const finish = () => {
       if (finished) return;
       finished = true;
+      clearTimeout(safetyTimer);
       if (onEnd) onEnd();
       resolve();
     };
 
+    // Safety timer prevents rare Chrome/Safari speechSynthesis hang from wedging Live Mode
+    const maxExpectedMs = Math.max(4500, Math.min(28000, text.length * 170 + 3500));
+    const safetyTimer = setTimeout(finish, maxExpectedMs);
+
     utterance.onstart = () => {
+      if (started) return;
+      started = true;
       if (onStart) onStart();
     };
     utterance.onboundary = () => {
@@ -563,9 +961,14 @@ export function speakWithBrowserTTS(
     utterance.onend = finish;
     utterance.onerror = finish;
 
-    // Chrome/Edge occasionally fail to fire onstart immediately; trigger start safely
     window.speechSynthesis.speak(utterance);
-    if (onStart) onStart();
+    // Fallback onStart trigger for browsers where onstart fires late
+    setTimeout(() => {
+      if (!started && !finished) {
+        started = true;
+        if (onStart) onStart();
+      }
+    }, 60);
   });
 }
 

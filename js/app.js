@@ -1,44 +1,44 @@
 /**
- * Maya 3D AI — Main Application Controller
+ * MAYA // AI CORE — Main Application Controller
  * Coordinates:
- * - 3D Lip-Synced Avatar stage (TalkingHead + HeadAudio / Multi-Band Analyser)
- * - Manual Voice Capture (Tap or Hold to Talk) + Hands-Free Live Call Mode (Web Audio VAD)
- * - Optional User Webcam PiP + Multimodal Vision Frame Capture (<=512px JPEG)
- * - Hybrid Access: Personal Gemini API Key (Direct Unlimited) or Free Demo Proxy Mode
- * - Persona Modes, Structured Gemini 3.5 Flash-Lite JSON Brain, Gemini TTS + Browser Fallback
+ * - Procedural 3D Holographic AI Mastermind Head (Three.js, 60fps, instant boot)
+ * - Ultra-Low-Latency SSE Streaming + Sentence-by-Sentence Voice Pipelining
+ * - Two Voice Modes: ⚡ Turbo Live Voice (~0ms Browser TTS) & 🎙️ Studio AI Voice (Pipelined Gemini TTS)
+ * - Tighter VAD Live Call Mode (750ms default, configurable 650/750/850/1200ms) + 24kbps Audio + Sci-Fi Blip
+ * - Lightweight Webcam PiP Vision (<=320px JPEG q=0.6) & Hybrid API Key / Proxy Routing
  */
 
-import { AvatarController } from "./avatar3d.js";
+import { HologramHeadController } from "./hologramHead.js";
 import {
   DEFAULT_CHAT_MODEL,
   DEFAULT_DAILY_DEMO_LIMIT,
   MODE_META,
   resolveApiRoute,
-  sendTurnToGemini,
+  streamTurnToGemini,
   synthesizeGeminiTTS,
   speakWithBrowserTTS,
   cancelBrowserTTS,
 } from "./gemini.js";
 
-const STORAGE_KEY = "maya3d_settings_v1";
+const STORAGE_KEY = "maya3d_settings_v2";
+const LEGACY_STORAGE_KEY = "maya3d_settings_v1";
 const DEMO_USAGE_KEY = "maya3d_demo_usage_v1";
 
-// Live Mode VAD Tuning Constants
-const VAD_CALIBRATION_MS = 450;
-const VAD_MIN_SPEECH_MS = 400;     // Ignore short background noise spikes < 400ms
-const VAD_SILENCE_STOP_MS = 1500;  // Auto-stop & send after ~1.5s continuous silence
-const VAD_ECHO_RESUME_MS = 400;    // Auto-resume listening ~400ms after Maya finishes speaking
+// Low-Latency Live Mode VAD Constants
+const VAD_CALIBRATION_MS = 380;
+const VAD_MIN_SPEECH_MS = 320;     // Filter quick clicks/noise < 320ms
+const VAD_ECHO_RESUME_MS = 320;    // Fast echo-safe resume after Maya finishes speaking
+const RECORDING_BITRATE_BPS = 24000;
 
 const DEFAULT_SETTINGS = {
   apiKey: "",
   chatModel: DEFAULT_CHAT_MODEL,
   proxyUrl: "",
-  voiceEngine: "gemini", // "gemini" | "browser"
+  voiceMode: "turbo",    // "turbo" (⚡ ~0ms Browser TTS) | "studio" (🎙️ Pipelined Gemini TTS)
   geminiVoice: "Kore",   // "Kore" | "Aoede" | "Leda" | "Zephyr"
-  avatarModel: "./avatars/maya.glb",
+  vadSilenceMs: 750,     // 650 (Fast) | 750 (Snappy Default) | 850 (Balanced) | 1200 (Relaxed)
   cameraView: "upper",   // "upper" | "head"
-  lipsyncMode: "auto",   // "auto" | "analyser"
-  speechRate: 1.0,
+  speechRate: 1.04,
 };
 
 // DOM References
@@ -63,6 +63,10 @@ const el = {
   modeBtns: document.querySelectorAll(".mode-btn"),
   roleplayBar: document.getElementById("roleplay-bar"),
   scenarioPills: document.querySelectorAll(".scenario-pill"),
+
+  btnVoiceToggle: document.getElementById("btn-voice-toggle"),
+  voiceToggleIcon: document.getElementById("voice-toggle-icon"),
+  voiceToggleLabel: document.getElementById("voice-toggle-label"),
 
   btnWebcamToggle: document.getElementById("btn-webcam-toggle"),
   iconCamOn: document.querySelector("#btn-webcam-toggle .icon-cam-on"),
@@ -117,15 +121,12 @@ const el = {
   btnToggleKeyVis: document.getElementById("btn-toggle-key-vis"),
   inputChatModel: document.getElementById("input-chat-model"),
   inputProxyUrl: document.getElementById("input-proxy-url"),
-  selectVoiceEngine: document.getElementById("select-voice-engine"),
+  selectVoiceMode: document.getElementById("select-voice-mode"),
+  selectVadSilence: document.getElementById("select-vad-silence"),
   selectGeminiVoice: document.getElementById("select-gemini-voice"),
-  selectAvatarModel: document.getElementById("select-avatar-model"),
   selectCameraView: document.getElementById("select-camera-view"),
-  selectLipsyncMode: document.getElementById("select-lipsync-mode"),
   rangeSpeechRate: document.getElementById("range-speech-rate"),
   speechRateVal: document.getElementById("speech-rate-val"),
-  inputCustomGlb: document.getElementById("input-custom-glb"),
-  customGlbName: document.getElementById("custom-glb-name"),
   btnTestVoice: document.getElementById("btn-test-voice"),
   btnResetSettings: document.getElementById("btn-reset-settings"),
   btnSaveSettings: document.getElementById("btn-save-settings"),
@@ -133,7 +134,7 @@ const el = {
   toastContainer: document.getElementById("toast-container"),
 };
 
-// Reusable offscreen canvas for webcam JPEG capture
+// Reusable offscreen canvas for lightweight webcam JPEG capture (max 320px width)
 const captureCanvas = document.createElement("canvas");
 const captureCtx = captureCanvas.getContext("2d");
 
@@ -147,13 +148,17 @@ const state = {
   drawerOpen: false,
   history: [], // { role: 'user' | 'model', text: string }
   lastGrammarTip: null,
-  customGlbBlobUrl: null,
-  customGlbFilename: "",
-  activeSpeechId: 0,
+  activeTurnId: 0,
+  activeAbortController: null,
+  activePipeline: null,
 
-  // Manual MediaRecorder voice capture state
+  // Manual MediaRecorder voice capture state (+ live mic meter for hologram reactivity)
   mediaRecorder: null,
   mediaStream: null,
+  manualMicSource: null,
+  manualMicAnalyser: null,
+  manualMicData: null,
+  manualMicRaf: null,
   audioChunks: [],
   recordingStartMs: 0,
   recordingMimeType: "audio/webm",
@@ -174,8 +179,8 @@ const state = {
     calibratingUntil: 0,
     calibSamples: [],
     noiseFloor: 0.014,
-    startThreshold: 0.032,
-    silenceThreshold: 0.02,
+    startThreshold: 0.03,
+    silenceThreshold: 0.019,
     recorder: null,
     chunks: [],
     mimeType: "audio/webm",
@@ -198,54 +203,189 @@ const state = {
   },
 };
 
-let avatar = null;
+let hologram = null;
 
 /* ==========================================================================
-   Initialization
+   Sentence-by-Sentence Ordered Voice Pipeline (Turbo Live & Studio AI)
+   ========================================================================== */
+
+class SpeechPipeline {
+  constructor({ turnId, voiceMode, abortSignal }) {
+    this.turnId = turnId;
+    this.voiceMode = voiceMode; // "turbo" | "studio"
+    this.abortSignal = abortSignal;
+    this.queue = [];
+    this.streamDone = false;
+    this.running = false;
+    this.cancelled = false;
+    this.quotaFallbackActive = false;
+    this.hasSpokenAnything = false;
+    this._resolveDone = null;
+    this._donePromise = new Promise((resolve) => {
+      this._resolveDone = resolve;
+    });
+  }
+
+  enqueue(sentence) {
+    const clean = (sentence || "").trim();
+    if (!clean || this.cancelled) return;
+
+    const useStudio =
+      this.voiceMode === "studio" && !this.quotaFallbackActive && hasApiAccess();
+
+    const item = {
+      text: clean,
+      useStudio,
+      audioPromise: null,
+    };
+
+    // In Studio AI Voice mode, kick off Gemini TTS IMMEDIATELY in parallel
+    // so Sentence 2 downloads while Sentence 1 is playing!
+    if (useStudio) {
+      item.audioPromise = synthesizeGeminiTTS({
+        text: clean,
+        apiKey: state.settings.apiKey,
+        proxyUrl: state.settings.proxyUrl,
+        voiceName: state.settings.geminiVoice || "Kore",
+        audioCtx: hologram?.audioCtx,
+        signal: this.abortSignal,
+      }).catch((err) => {
+        if (err?.quotaHit && !this.quotaFallbackActive) {
+          this.quotaFallbackActive = true;
+          showToast("Studio Voice quota reached — switching to Turbo Voice.", "info");
+        }
+        return { fallbackError: err };
+      });
+    }
+
+    this.queue.push(item);
+    this._pump();
+  }
+
+  markStreamComplete() {
+    this.streamDone = true;
+    if (!this.running && this.queue.length === 0) {
+      this._finish();
+    }
+  }
+
+  cancel() {
+    this.cancelled = true;
+    this.queue = [];
+    this._finish();
+  }
+
+  waitUntilComplete() {
+    return this._donePromise;
+  }
+
+  async _pump() {
+    if (this.running || this.cancelled) return;
+    this.running = true;
+
+    try {
+      while (this.queue.length > 0 && !this.cancelled) {
+        if (this.turnId !== state.activeTurnId) {
+          this.cancelled = true;
+          break;
+        }
+
+        const item = this.queue.shift();
+        await this._playItem(item);
+      }
+    } finally {
+      this.running = false;
+      if (this.cancelled || (this.streamDone && this.queue.length === 0)) {
+        this._finish();
+      }
+    }
+  }
+
+  async _playItem(item) {
+    if (this.cancelled || this.turnId !== state.activeTurnId) return;
+
+    if (item.useStudio && item.audioPromise) {
+      const result = await item.audioPromise;
+      if (this.cancelled || this.turnId !== state.activeTurnId) return;
+
+      if (result && result.audioBuffer) {
+        this.hasSpokenAnything = true;
+        setUIState("speaking", state.live.active ? "Live: Maya speaking…" : "Speaking…");
+        await hologram.playAudioBuffer(result.audioBuffer);
+        return;
+      }
+    }
+
+    // Turbo Live Voice (~0ms delay) OR automatic fallback if Studio TTS failed
+    if (this.cancelled || this.turnId !== state.activeTurnId) return;
+    this.hasSpokenAnything = true;
+    setUIState("speaking", state.live.active ? "Live: Maya speaking…" : "Speaking…");
+    if (hologram) {
+      hologram.startBrowserSpeechLipSync(item.text);
+    }
+
+    await speakWithBrowserTTS(item.text, {
+      rate: state.settings.speechRate || 1.04,
+      interruptPrevious: false,
+      onBoundary: () => {
+        if (hologram && !this.cancelled && this.turnId === state.activeTurnId) {
+          hologram.pulseBrowserSpeechBoundary();
+        }
+      },
+      onEnd: () => {
+        if (hologram && this.queue.length === 0) {
+          hologram.stopAudioOnly();
+        }
+      },
+    });
+  }
+
+  _finish() {
+    if (this._resolveDone) {
+      const r = this._resolveDone;
+      this._resolveDone = null;
+      r();
+    }
+  }
+}
+
+/* ==========================================================================
+   Initialization (< 0.5s Instant Boot)
    ========================================================================== */
 
 async function bootstrap() {
   bindUIEvents();
   syncSettingsUI();
+  updateVoiceToggleUI();
   updateConnectionUI();
   preloadBrowserVoices();
 
-  // Initialize 3D Avatar
-  avatar = new AvatarController(el.avatarCanvas, {
+  hologram = new HologramHeadController(el.avatarCanvas, {
     onAmplitude: (amp) => {
       if (state.uiState === "speaking") {
-        const scale = 0.96 + amp * 0.22;
+        const scale = 0.96 + amp * 0.24;
         el.presenceAura.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
       }
     },
   });
 
-  const initialModel =
-    state.settings.avatarModel === "custom"
-      ? "./avatars/maya.glb"
-      : state.settings.avatarModel;
-
   try {
-    el.loaderStatus.textContent = "Loading Maya 3D studio avatar…";
-    await avatar.init({
-      avatarUrl: initialModel,
+    el.loaderStatus.textContent = "Initializing MAYA // AI CORE…";
+    await hologram.init({
       cameraView: state.settings.cameraView,
-      lipsyncMode: state.settings.lipsyncMode,
       onProgress: (pct) => {
-        el.loaderBarFill.style.width = `${Math.max(12, pct)}%`;
-        el.loaderStatus.textContent = `Loading 3D avatar… ${pct}%`;
+        el.loaderBarFill.style.width = `${Math.max(25, pct)}%`;
       },
     });
     el.loaderBarFill.style.width = "100%";
-    el.loaderStatus.textContent = "Maya is ready!";
-    setTimeout(() => {
+    el.loaderStatus.textContent = "AI Core Online";
+    requestAnimationFrame(() => {
       el.avatarLoader.classList.add("fade-out");
-    }, 260);
+    });
   } catch (err) {
-    console.error("[Maya] Failed to initialize 3D avatar:", err);
-    el.loaderStatus.textContent =
-      "Could not load 3D avatar. Check console or refresh.";
-    showToast("Failed to load 3D avatar model.", "error");
+    console.error("[MAYA] Failed to initialize 3D Hologram Core:", err);
+    el.loaderStatus.textContent = "WebGL failed to initialize. Please refresh.";
+    showToast("WebGL initialization failed.", "error");
   }
 }
 
@@ -264,15 +404,35 @@ function preloadBrowserVoices() {
 
 function loadSettings() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw);
-    const merged = { ...DEFAULT_SETTINGS, ...parsed };
-    // Migrate deprecated gemini-2.5-flash or empty value cleanly
-    if (!merged.chatModel || merged.chatModel.trim() === "gemini-2.5-flash") {
-      merged.chatModel = DEFAULT_CHAT_MODEL;
+    const rawV2 = localStorage.getItem(STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      const merged = { ...DEFAULT_SETTINGS, ...parsed };
+      if (!merged.chatModel || merged.chatModel.trim() === "gemini-2.5-flash") {
+        merged.chatModel = DEFAULT_CHAT_MODEL;
+      }
+      return merged;
     }
-    return merged;
+
+    // Seamless migration from v1 settings (preserves user's API key & proxy URL!)
+    const rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (rawV1) {
+      const v1 = JSON.parse(rawV1);
+      return {
+        ...DEFAULT_SETTINGS,
+        apiKey: v1.apiKey || "",
+        proxyUrl: v1.proxyUrl || "",
+        chatModel:
+          v1.chatModel && v1.chatModel !== "gemini-2.5-flash"
+            ? v1.chatModel
+            : DEFAULT_CHAT_MODEL,
+        geminiVoice: v1.geminiVoice || "Kore",
+        cameraView: v1.cameraView || "upper",
+        speechRate: v1.speechRate || 1.04,
+      };
+    }
+
+    return { ...DEFAULT_SETTINGS };
   } catch (_) {
     return { ...DEFAULT_SETTINGS };
   }
@@ -282,7 +442,7 @@ function saveSettings() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
   } catch (err) {
-    console.warn("[Maya] localStorage save failed:", err);
+    console.warn("[MAYA] localStorage save failed:", err);
   }
 }
 
@@ -342,11 +502,26 @@ function hasApiAccess() {
   return getActiveRoute().mode !== "none";
 }
 
+function updateVoiceToggleUI() {
+  const isTurbo = state.settings.voiceMode !== "studio";
+  if (el.btnVoiceToggle) {
+    el.btnVoiceToggle.dataset.voice = isTurbo ? "turbo" : "studio";
+    el.btnVoiceToggle.title = isTurbo
+      ? "Voice: ⚡ Turbo Live Voice (~0ms delay) — Click to switch to Studio AI Voice"
+      : "Voice: 🎙️ Studio AI Voice (Pipelined Gemini TTS) — Click to switch to Turbo Live Voice";
+  }
+  if (el.voiceToggleIcon) {
+    el.voiceToggleIcon.textContent = isTurbo ? "⚡" : "🎙️";
+  }
+  if (el.voiceToggleLabel) {
+    el.voiceToggleLabel.textContent = isTurbo ? "Turbo" : "Studio";
+  }
+}
+
 function updateConnectionUI(previewSettings = null) {
   const route = getActiveRoute(previewSettings);
   const remaining = getRemainingDemoTurns();
 
-  // Top banner & demo badge reflect saved settings
   const liveRoute = getActiveRoute();
   if (liveRoute.mode === "none") {
     el.setupBanner.classList.remove("hidden");
@@ -360,16 +535,15 @@ function updateConnectionUI(previewSettings = null) {
     el.demoModeBadge.classList.add("hidden");
   }
 
-  // Settings Modal Connection Status Card (supports live preview while typing)
   el.connectionStatusCard.dataset.mode = route.mode;
   if (route.mode === "personal") {
     el.connTitle.textContent = "Personal Gemini API Key (Unlimited)";
     el.connDesc.textContent =
-      "Calling Google Gemini directly with your personal key stored in this browser.";
+      "Streaming directly from Google Gemini with your personal key stored in this browser.";
   } else if (route.mode === "proxy") {
     el.connTitle.textContent = `Free Demo Mode (${remaining} turns left today)`;
     el.connDesc.textContent =
-      "Routing through the proxy server — no API key needed. Add your own free key below anytime for unlimited use.";
+      "Routing through the proxy server — no API key needed. Add your own free key anytime for unlimited use.";
   } else {
     el.connTitle.textContent = "Not Connected";
     el.connDesc.textContent =
@@ -381,25 +555,20 @@ function syncSettingsUI() {
   el.inputApiKey.value = state.settings.apiKey || "";
   el.inputChatModel.value = state.settings.chatModel || DEFAULT_CHAT_MODEL;
   el.inputProxyUrl.value = state.settings.proxyUrl || "";
-  el.selectVoiceEngine.value = state.settings.voiceEngine || "gemini";
+  el.selectVoiceMode.value = state.settings.voiceMode || "turbo";
+  el.selectVadSilence.value = String(state.settings.vadSilenceMs || 750);
   el.selectGeminiVoice.value = state.settings.geminiVoice || "Kore";
-  el.selectAvatarModel.value =
-    state.settings.avatarModel === "custom" && state.customGlbBlobUrl
-      ? "custom"
-      : state.settings.avatarModel || "./avatars/maya.glb";
   el.selectCameraView.value = state.settings.cameraView || "upper";
-  el.selectLipsyncMode.value = state.settings.lipsyncMode || "auto";
-  el.rangeSpeechRate.value = String(state.settings.speechRate || 1.0);
-  el.speechRateVal.textContent = `${Number(state.settings.speechRate || 1.0)
+  el.rangeSpeechRate.value = String(state.settings.speechRate || 1.04);
+  el.speechRateVal.textContent = `${Number(state.settings.speechRate || 1.04)
     .toFixed(2)
     .replace(/\.00$/, ".0")}x`;
-  el.customGlbName.textContent =
-    state.customGlbFilename || "No custom file loaded";
+  updateVoiceToggleUI();
   updateConnectionUI();
 }
 
 /* ==========================================================================
-   UI State & Visual Indicators
+   UI State & Hologram Visual State Sync
    ========================================================================== */
 
 function setUIState(nextState, customLabel = null) {
@@ -413,7 +582,6 @@ function setUIState(nextState, customLabel = null) {
     el.presenceAura.style.transform = "";
   }
 
-  // Toggle live reactive bar heights vs CSS wave animation
   const useVadBars = state.live.active && (nextState === "live-idle" || nextState === "listening");
   el.statusPill.classList.toggle("vad-reactive", useVadBars);
   if (!useVadBars) {
@@ -426,19 +594,18 @@ function setUIState(nextState, customLabel = null) {
         "live-idle": "Live: Listening…",
         "live-muted": "Live: Muted",
         listening: "Live: Hearing you…",
-        thinking: "Live: Maya is replying…",
-        speaking: "Live: Maya is replying…",
+        thinking: "Live: Scanning…",
+        speaking: "Live: Maya speaking…",
       }
     : {
-        idle: "Ready to talk",
+        idle: "Core Ready",
         listening: "Listening…",
-        thinking: "Thinking…",
+        thinking: "Processing…",
         speaking: "Speaking…",
       };
 
   el.statusText.textContent = customLabel || defaultLabels[nextState] || "Ready";
 
-  // Update Mic Button icons & hint cleanly for Live Mode vs Manual Mode
   if (state.live.active) {
     const isSpeaking = nextState === "speaking";
     const isMuted = state.live.muted && !isSpeaking;
@@ -451,7 +618,7 @@ function setUIState(nextState, customLabel = null) {
     } else if (isMuted) {
       el.micHint.textContent = "Muted (Tap)";
     } else if (nextState === "thinking") {
-      el.micHint.textContent = "Replying…";
+      el.micHint.textContent = "Streaming…";
     } else {
       el.micHint.textContent = "Tap to mute";
     }
@@ -466,20 +633,20 @@ function setUIState(nextState, customLabel = null) {
     } else if (nextState === "speaking") {
       el.micHint.textContent = "Tap to interrupt";
     } else if (nextState === "thinking") {
-      el.micHint.textContent = "Thinking…";
+      el.micHint.textContent = "Streaming…";
     } else {
       el.micHint.textContent = "Tap or Hold";
     }
   }
 
-  if (avatar && avatar.isLoaded) {
-    const avatarState =
+  if (hologram && hologram.isLoaded) {
+    const holoState =
       nextState === "live-idle"
         ? "listening"
         : nextState === "live-muted"
           ? "idle"
           : nextState;
-    avatar.setPresenceState(avatarState);
+    hologram.setPresenceState(holoState);
   }
 }
 
@@ -553,11 +720,11 @@ function showToast(message, type = "info") {
     toast.style.opacity = "0";
     toast.style.transition = "opacity 0.25s ease";
     setTimeout(() => toast.remove(), 260);
-  }, 3800);
+  }, 3600);
 }
 
 /* ==========================================================================
-   Chat Drawer Rendering
+   Chat Drawer Rendering (Supports Live Streaming Updates)
    ========================================================================== */
 
 function appendChatMessage({ sender, text, grammarTip = null, withVision = false }) {
@@ -570,42 +737,31 @@ function appendChatMessage({ sender, text, grammarTip = null, withVision = false
   const meta = document.createElement("div");
   meta.className = "msg-meta";
   const who = document.createElement("span");
-  who.textContent = sender === "user" ? (withVision ? "You 📷" : "You") : "Maya";
+  who.textContent = sender === "user" ? (withVision ? "You 📷" : "You") : "MAYA";
   meta.appendChild(who);
 
+  let replayBtn = null;
   if (sender === "maya") {
-    const replayBtn = document.createElement("button");
+    replayBtn = document.createElement("button");
     replayBtn.type = "button";
     replayBtn.className = "msg-replay-btn";
     replayBtn.textContent = "🔊 Replay";
     replayBtn.addEventListener("click", () => {
-      speakText(text, "smile");
+      const currentText = body.textContent.trim();
+      if (currentText) speakSingleText(currentText);
     });
     meta.appendChild(replayBtn);
   }
 
   const body = document.createElement("div");
+  body.className = "msg-body";
   body.textContent = text;
 
   bubble.appendChild(meta);
   bubble.appendChild(body);
 
   if (grammarTip && grammarTip.betterEnglish) {
-    const tipBox = document.createElement("div");
-    tipBox.className = "msg-inline-tip";
-
-    const better = document.createElement("span");
-    better.className = "tip-better";
-    better.textContent = `✨ ${grammarTip.betterEnglish}`;
-    tipBox.appendChild(better);
-
-    if (grammarTip.sinhalaNote) {
-      const note = document.createElement("span");
-      note.className = "tip-note sinhala-text";
-      note.textContent = grammarTip.sinhalaNote;
-      tipBox.appendChild(note);
-    }
-    bubble.appendChild(tipBox);
+    attachTipToBubble(bubble, grammarTip);
   }
 
   el.chatMessages.appendChild(bubble);
@@ -614,6 +770,30 @@ function appendChatMessage({ sender, text, grammarTip = null, withVision = false
   if (!state.drawerOpen && sender === "maya") {
     el.chatBadge.classList.remove("hidden");
   }
+
+  return { bubble, body };
+}
+
+function attachTipToBubble(bubble, grammarTip) {
+  if (!bubble || !grammarTip?.betterEnglish) return;
+  if (bubble.querySelector(".msg-inline-tip")) return;
+
+  const tipBox = document.createElement("div");
+  tipBox.className = "msg-inline-tip";
+
+  const better = document.createElement("span");
+  better.className = "tip-better";
+  better.textContent = `✨ ${grammarTip.betterEnglish}`;
+  tipBox.appendChild(better);
+
+  if (grammarTip.sinhalaNote) {
+    const note = document.createElement("span");
+    note.className = "tip-note sinhala-text";
+    note.textContent = grammarTip.sinhalaNote;
+    tipBox.appendChild(note);
+  }
+  bubble.appendChild(tipBox);
+  el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
 }
 
 function clearConversation() {
@@ -623,7 +803,7 @@ function clearConversation() {
   el.chatMessages.innerHTML = `
     <div class="chat-empty-state">
       <p class="chat-empty-title">Speak naturally in English, සිංහල, or Singlish</p>
-      <p class="chat-empty-hint">No language switch needed — use Live Call, hold/tap the mic, or type below.</p>
+      <p class="chat-empty-hint">Zero language switching — use Live Call, hold/tap the mic, or type below.</p>
       <div class="quick-prompts">
         <button class="quick-prompt-chip" type="button" data-prompt="Hi Maya! Can we practice English speaking together?">Hi Maya! Let's practice English</button>
         <button class="quick-prompt-chip sinhala-text" type="button" data-prompt="මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න">මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න</button>
@@ -636,7 +816,7 @@ function clearConversation() {
 }
 
 /* ==========================================================================
-   User Webcam + Draggable PiP + Lightweight JPEG Vision Capture
+   User Webcam + Draggable PiP + Ultra-Light JPEG Capture (<= 320px, q=0.6)
    ========================================================================== */
 
 async function toggleWebcam() {
@@ -658,8 +838,8 @@ async function startWebcam() {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: "user",
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: 480 },
+        height: { ideal: 360 },
       },
       audio: false,
     });
@@ -667,7 +847,6 @@ async function startWebcam() {
     state.webcam.stream = stream;
     state.webcam.active = true;
 
-    // Show PiP container BEFORE calling video.play() (prevents hidden-video stall on Safari/Chrome)
     el.webcamPip.classList.remove("hidden");
     el.btnWebcamToggle.classList.add("active");
     el.btnWebcamToggle.setAttribute("aria-pressed", "true");
@@ -677,7 +856,7 @@ async function startWebcam() {
     el.webcamVideo.srcObject = stream;
     el.webcamVideo.play().catch(() => {});
 
-    showToast("Camera on — Maya can now notice your expressions!", "success");
+    showToast("Camera ON — Maya sees your expressions (fast 320px vision).", "success");
   } catch (err) {
     stopWebcam();
     if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
@@ -705,8 +884,7 @@ function stopWebcam() {
 }
 
 /**
- * Capture a lightweight JPEG snapshot (max width 512px, quality 0.7) from the webcam
- * right when a voice or text turn is sent.
+ * Downscale webcam snapshot to max 320px width (JPEG quality 0.6) for near-zero upload latency
  */
 function captureWebcamFrame() {
   if (
@@ -722,7 +900,7 @@ function captureWebcamFrame() {
 
   const vw = el.webcamVideo.videoWidth;
   const vh = el.webcamVideo.videoHeight;
-  const maxWidth = 512;
+  const maxWidth = 320;
   const scale = vw > maxWidth ? maxWidth / vw : 1;
   const targetW = Math.max(1, Math.round(vw * scale));
   const targetH = Math.max(1, Math.round(vh * scale));
@@ -732,7 +910,7 @@ function captureWebcamFrame() {
   captureCtx.drawImage(el.webcamVideo, 0, 0, targetW, targetH);
 
   try {
-    const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.7);
+    const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.6);
     const commaIdx = dataUrl.indexOf(",");
     if (commaIdx < 0) return null;
     return {
@@ -740,7 +918,7 @@ function captureWebcamFrame() {
       imageMimeType: "image/jpeg",
     };
   } catch (err) {
-    console.warn("[Maya Vision] Frame capture failed:", err);
+    console.warn("[MAYA Vision] Frame capture failed:", err);
     return null;
   }
 }
@@ -790,7 +968,7 @@ function initWebcamPipDrag() {
 }
 
 /* ==========================================================================
-   Hands-Free Live Conversation Mode (Web Audio VAD Auto-Listen)
+   Hands-Free Live Call Mode (Tighter 750ms VAD + 24kbps Audio + Sci-Fi Blip)
    ========================================================================== */
 
 async function toggleLiveMode() {
@@ -803,7 +981,7 @@ async function toggleLiveMode() {
 }
 
 async function startLiveMode() {
-  if (avatar) await avatar.ensureAudioContext();
+  if (hologram) await hologram.ensureAudioContext();
 
   if (!hasApiAccess()) {
     openSettingsModal();
@@ -816,9 +994,8 @@ async function startLiveMode() {
     return;
   }
 
-  // Stop any manual recording or playback first
   stopRecording();
-  interruptSpeaking();
+  interruptSpeaking(false);
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -829,18 +1006,19 @@ async function startLiveMode() {
       },
     });
 
-    const audioCtx = avatar?.audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const audioCtx =
+      hologram?.audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") {
       await Promise.race([
         audioCtx.resume().catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 350)),
+        new Promise((resolve) => setTimeout(resolve, 250)),
       ]);
     }
 
     const sourceNode = audioCtx.createMediaStreamSource(stream);
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.25;
+    analyser.smoothingTimeConstant = 0.22;
     sourceNode.connect(analyser);
 
     const live = state.live;
@@ -853,8 +1031,8 @@ async function startLiveMode() {
     live.calibratingUntil = performance.now() + VAD_CALIBRATION_MS;
     live.calibSamples = [];
     live.noiseFloor = 0.014;
-    live.startThreshold = 0.032;
-    live.silenceThreshold = 0.02;
+    live.startThreshold = 0.03;
+    live.silenceThreshold = 0.019;
     live.isCapturingSpeech = false;
     live.discardCurrentCapture = false;
     live.speechActiveMs = 0;
@@ -866,8 +1044,10 @@ async function startLiveMode() {
     el.btnLiveMode.setAttribute("aria-pressed", "true");
     el.liveBtnLabel.textContent = "Stop Live";
 
+    const cutoffMs = Number(state.settings.vadSilenceMs) || 750;
+    const modeTag = state.settings.voiceMode === "studio" ? "Studio Voice" : "⚡ Turbo Voice";
     setUIState("live-idle", "Live: Listening…");
-    showToast("Live Call Mode ON — speak naturally, pause to send!", "success");
+    showToast(`Live Call ON (${modeTag} • ${cutoffMs}ms cutoff) — speak naturally!`, "success");
 
     live.rafId = requestAnimationFrame(vadLoop);
   } catch (err) {
@@ -918,6 +1098,8 @@ function stopLiveMode() {
     live.stream = null;
   }
 
+  if (hologram) hologram.setMicLevel(0);
+
   el.btnLiveMode.classList.remove("active");
   el.btnLiveMode.setAttribute("aria-pressed", "false");
   el.liveBtnLabel.textContent = "Live Call";
@@ -940,19 +1122,17 @@ function toggleLiveMute() {
       } catch (_) {}
     }
     live.isCapturingSpeech = false;
+    if (hologram) hologram.setMicLevel(0);
     setUIState("live-muted", "Live: Muted");
     showToast("Live mic muted.", "info");
   } else {
-    live.calibratingUntil = performance.now() + 250;
+    live.calibratingUntil = performance.now() + 240;
     live.calibSamples = [];
     setUIState("live-idle", "Live: Listening…");
     showToast("Live mic unmuted.", "info");
   }
 }
 
-/**
- * Resume Live VAD listening cleanly ~400ms after Maya stops speaking (echo prevention)
- */
 function scheduleLiveResume() {
   const live = state.live;
   if (!live.active) return;
@@ -976,18 +1156,28 @@ function scheduleLiveResume() {
   }, VAD_ECHO_RESUME_MS);
 }
 
+function createLightweightRecorder(stream) {
+  const mimeType = pickBestRecorderMimeType();
+  const options = { audioBitsPerSecond: RECORDING_BITRATE_BPS };
+  if (mimeType) options.mimeType = mimeType;
+
+  try {
+    return new MediaRecorder(stream, options);
+  } catch (_) {
+    // Fallback if a browser rejects audioBitsPerSecond option
+    return mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  }
+}
+
 function startLiveUtteranceCapture() {
   const live = state.live;
   if (!live.stream || live.isCapturingSpeech) return;
 
-  const mimeType = pickBestRecorderMimeType();
-  const options = mimeType ? { mimeType } : undefined;
-
   try {
-    const recorder = new MediaRecorder(live.stream, options);
+    const recorder = createLightweightRecorder(live.stream);
     live.recorder = recorder;
     live.chunks = [];
-    live.mimeType = recorder.mimeType || mimeType || "audio/webm";
+    live.mimeType = recorder.mimeType || pickBestRecorderMimeType() || "audio/webm";
     live.isCapturingSpeech = true;
     live.discardCurrentCapture = false;
     live.speechActiveMs = 0;
@@ -1011,22 +1201,21 @@ function startLiveUtteranceCapture() {
       live.speechActiveMs = 0;
       live.silenceStartMs = 0;
 
-      if (shouldDiscard) {
-        return;
-      }
+      if (shouldDiscard) return;
 
       const blob = new Blob(chunks, { type: mime });
 
-      // Ignore short background noise spikes (< 400ms active speech)
-      if (speechMs < VAD_MIN_SPEECH_MS || blob.size < 450) {
+      if (speechMs < VAD_MIN_SPEECH_MS || blob.size < 350) {
         if (live.active && !live.muted) {
           setUIState("live-idle", "Live: Listening…");
         }
         return;
       }
 
-      // Echo prevention: pause VAD immediately while Maya thinks & speaks
+      // Instant audio + visual feedback: crisp sci-fi acknowledge blip + Thinking scan beam
+      if (hologram) hologram.playAcknowledgeBlip();
       live.echoCooldown = true;
+
       const webcamFrame = captureWebcamFrame();
       const base64 = await blobToBase64(blob);
 
@@ -1038,10 +1227,10 @@ function startLiveUtteranceCapture() {
       });
     };
 
-    recorder.start(100);
+    recorder.start(80);
     setUIState("listening", "Live: Hearing you…");
   } catch (err) {
-    console.error("[Maya VAD] Failed to start MediaRecorder:", err);
+    console.error("[MAYA VAD] Failed to start MediaRecorder:", err);
     live.isCapturingSpeech = false;
   }
 }
@@ -1064,7 +1253,6 @@ function vadLoop(now) {
   const dt = Math.min(100, Math.max(8, now - (live.lastFrameMs || now)));
   live.lastFrameMs = now;
 
-  // Strictly pause VAD while muted, thinking, speaking, or in post-speech echo cooldown
   const paused =
     live.muted ||
     live.echoCooldown ||
@@ -1081,40 +1269,38 @@ function vadLoop(now) {
     const rms = Math.sqrt(sumSq / live.timeData.length);
 
     updateAudioBarsFromRms(rms);
+    if (hologram) hologram.setMicLevel(rms);
 
-    // Initial ambient noise floor calibration
+    const silenceStopMs = Number(state.settings.vadSilenceMs) || 750;
+
     if (now < live.calibratingUntil) {
       live.calibSamples.push(rms);
     } else if (live.calibSamples.length > 0) {
       const sorted = [...live.calibSamples].sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length * 0.6)] || 0.012;
       live.noiseFloor = Math.min(0.055, Math.max(0.007, median));
-      live.startThreshold = Math.max(0.024, live.noiseFloor * 2.45);
-      live.silenceThreshold = Math.max(0.016, live.noiseFloor * 1.65);
+      live.startThreshold = Math.max(0.022, live.noiseFloor * 2.35);
+      live.silenceThreshold = Math.max(0.015, live.noiseFloor * 1.6);
       live.calibSamples = [];
     } else if (!live.isCapturingSpeech) {
-      // Gently adapt ambient noise floor when idle
       if (rms < live.startThreshold) {
         live.noiseFloor = live.noiseFloor * 0.985 + rms * 0.015;
         live.noiseFloor = Math.min(0.055, Math.max(0.007, live.noiseFloor));
-        live.startThreshold = Math.max(0.024, live.noiseFloor * 2.45);
-        live.silenceThreshold = Math.max(0.016, live.noiseFloor * 1.65);
+        live.startThreshold = Math.max(0.022, live.noiseFloor * 2.35);
+        live.silenceThreshold = Math.max(0.015, live.noiseFloor * 1.6);
       } else {
-        // User started speaking -> begin capturing immediately
         startLiveUtteranceCapture();
         live.speechActiveMs = dt;
         live.silenceStartMs = 0;
       }
     } else {
-      // Currently capturing an utterance
       if (rms >= live.silenceThreshold) {
         live.speechActiveMs += dt;
         live.silenceStartMs = 0;
       } else {
         if (live.silenceStartMs === 0) {
           live.silenceStartMs = now;
-        } else if (now - live.silenceStartMs >= VAD_SILENCE_STOP_MS) {
-          // ~1.5s of continuous silence -> stop and process turn
+        } else if (now - live.silenceStartMs >= silenceStopMs) {
           stopLiveUtteranceCapture(false);
         }
       }
@@ -1125,7 +1311,7 @@ function vadLoop(now) {
 }
 
 /* ==========================================================================
-   Manual Voice Recording (MediaRecorder: Auto-detect WebM/MP4 + Tap/Hold)
+   Manual Voice Recording (Low-Bitrate 24kbps + Live Hologram Mic Metering)
    ========================================================================== */
 
 function pickBestRecorderMimeType() {
@@ -1148,12 +1334,10 @@ function pickBestRecorderMimeType() {
 async function startRecording() {
   if (state.uiState === "thinking") return;
 
-  // Unlock Web Audio on gesture
-  if (avatar) await avatar.ensureAudioContext();
+  if (hologram) await hologram.ensureAudioContext();
 
-  // Interrupt Maya if currently speaking
   if (state.uiState === "speaking") {
-    interruptSpeaking();
+    interruptSpeaking(false);
   }
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1170,15 +1354,16 @@ async function startRecording() {
       },
     });
 
-    const mimeType = pickBestRecorderMimeType();
-    const options = mimeType ? { mimeType } : undefined;
-    const recorder = new MediaRecorder(stream, options);
+    const recorder = createLightweightRecorder(stream);
 
     state.mediaStream = stream;
     state.mediaRecorder = recorder;
     state.audioChunks = [];
-    state.recordingMimeType = recorder.mimeType || mimeType || "audio/webm";
+    state.recordingMimeType = recorder.mimeType || pickBestRecorderMimeType() || "audio/webm";
     state.recordingStartMs = Date.now();
+
+    // Feed live mic volume to the 3D hologram while recording manually too
+    startManualMicMeter(stream);
 
     recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) {
@@ -1192,11 +1377,13 @@ async function startRecording() {
       const blob = new Blob(state.audioChunks, { type: state.recordingMimeType });
       state.audioChunks = [];
 
-      if (durationMs < 350 || blob.size < 400) {
+      if (durationMs < 320 || blob.size < 350) {
         setUIState("idle");
         showToast("Hold a bit longer or tap once to speak.", "info");
         return;
       }
+
+      if (hologram) hologram.playAcknowledgeBlip();
 
       const webcamFrame = captureWebcamFrame();
       const base64 = await blobToBase64(blob);
@@ -1208,7 +1395,7 @@ async function startRecording() {
       });
     };
 
-    recorder.start(100);
+    recorder.start(80);
     setUIState("listening");
   } catch (err) {
     cleanupStream();
@@ -1219,6 +1406,50 @@ async function startRecording() {
       showToast(`Mic error: ${err.message || err}`, "error");
     }
   }
+}
+
+function startManualMicMeter(stream) {
+  stopManualMicMeter();
+  if (!hologram?.audioCtx) return;
+  try {
+    const src = hologram.audioCtx.createMediaStreamSource(stream);
+    const analyser = hologram.audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    state.manualMicSource = src;
+    state.manualMicAnalyser = analyser;
+    state.manualMicData = new Float32Array(analyser.fftSize);
+
+    const tick = () => {
+      if (!state.manualMicAnalyser) return;
+      state.manualMicAnalyser.getFloatTimeDomainData(state.manualMicData);
+      let sumSq = 0;
+      for (let i = 0; i < state.manualMicData.length; i++) {
+        const s = state.manualMicData[i];
+        sumSq += s * s;
+      }
+      const rms = Math.sqrt(sumSq / state.manualMicData.length);
+      if (hologram) hologram.setMicLevel(rms);
+      state.manualMicRaf = requestAnimationFrame(tick);
+    };
+    state.manualMicRaf = requestAnimationFrame(tick);
+  } catch (_) {}
+}
+
+function stopManualMicMeter() {
+  if (state.manualMicRaf) {
+    cancelAnimationFrame(state.manualMicRaf);
+    state.manualMicRaf = null;
+  }
+  if (state.manualMicSource) {
+    try {
+      state.manualMicSource.disconnect();
+    } catch (_) {}
+    state.manualMicSource = null;
+  }
+  state.manualMicAnalyser = null;
+  state.manualMicData = null;
+  if (hologram) hologram.setMicLevel(0);
 }
 
 function stopRecording() {
@@ -1233,6 +1464,7 @@ function stopRecording() {
 }
 
 function cleanupStream() {
+  stopManualMicMeter();
   if (state.mediaStream) {
     state.mediaStream.getTracks().forEach((t) => t.stop());
     state.mediaStream = null;
@@ -1254,7 +1486,7 @@ function blobToBase64(blob) {
 }
 
 /* ==========================================================================
-   AI Turn Pipeline (Audio/Text + Optional Webcam Frame -> Gemini -> TTS)
+   Ultra-Low-Latency Streaming AI Turn Pipeline
    ========================================================================== */
 
 async function handleUserTurn({
@@ -1264,7 +1496,7 @@ async function handleUserTurn({
   imageBase64 = null,
   imageMimeType = "image/jpeg",
 }) {
-  if (avatar) await avatar.ensureAudioContext();
+  if (hologram) await hologram.ensureAudioContext();
 
   if (!hasApiAccess()) {
     setUIState(state.live.active ? "live-idle" : "idle");
@@ -1276,7 +1508,6 @@ async function handleUserTurn({
     return;
   }
 
-  // Capture webcam frame automatically for text turns too if not already captured
   if (!imageBase64 && state.webcam.active) {
     const frame = captureWebcamFrame();
     if (frame) {
@@ -1285,23 +1516,42 @@ async function handleUserTurn({
     }
   }
 
+  // Cancel any prior speech/stream cleanly
   interruptSpeaking(false);
+  const turnId = ++state.activeTurnId;
+  const abortController = new AbortController();
+  state.activeAbortController = abortController;
+
   if (state.live.active) {
     state.live.echoCooldown = true;
   }
-  setUIState("thinking", state.live.active ? "Live: Maya is replying…" : "Thinking…");
 
-  // For typed messages, show immediately in chat drawer
+  setUIState("thinking", state.live.active ? "Live: Scanning…" : "Streaming reply…");
+
+  let userBubbleShown = false;
   if (text) {
     appendChatMessage({
       sender: "user",
       text,
       withVision: Boolean(imageBase64),
     });
+    userBubbleShown = true;
   }
 
+  // Prepare ordered sentence-by-sentence voice pipeline
+  const pipeline = new SpeechPipeline({
+    turnId,
+    voiceMode: state.settings.voiceMode || "turbo",
+    abortSignal: abortController.signal,
+  });
+  state.activePipeline = pipeline;
+
+  // Prepare streaming chat bubble for Maya (created lazily on first spoken words)
+  let mayaChatRef = null;
+  let capturedTip = null;
+
   try {
-    const result = await sendTurnToGemini({
+    const result = await streamTurnToGemini({
       apiKey: state.settings.apiKey,
       proxyUrl: state.settings.proxyUrl,
       chatModel: state.settings.chatModel || DEFAULT_CHAT_MODEL,
@@ -1313,14 +1563,52 @@ async function handleUserTurn({
       audioMimeType,
       imageBase64,
       imageMimeType,
+      isLiveMode: state.live.active,
+      signal: abortController.signal,
+      onUserTranscript: (transcript) => {
+        if (turnId !== state.activeTurnId) return;
+        if (!userBubbleShown && transcript) {
+          userBubbleShown = true;
+          appendChatMessage({
+            sender: "user",
+            text: transcript,
+            withVision: Boolean(imageBase64),
+          });
+        }
+      },
+      onPartialReply: (partialText) => {
+        if (turnId !== state.activeTurnId) return;
+        showSubtitle(partialText);
+        if (!mayaChatRef) {
+          mayaChatRef = appendChatMessage({ sender: "maya", text: partialText });
+        } else {
+          mayaChatRef.body.textContent = partialText;
+          el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+        }
+      },
+      onSentence: (sentence) => {
+        if (turnId !== state.activeTurnId) return;
+        // Start speaking Sentence 1 immediately while Sentence 2 is still streaming!
+        pipeline.enqueue(sentence);
+      },
+      onGrammarTip: (tip) => {
+        if (turnId !== state.activeTurnId) return;
+        capturedTip = tip;
+        showGrammarCard(tip);
+        if (mayaChatRef) {
+          attachTipToBubble(mayaChatRef.bubble, tip);
+        }
+      },
     });
+
+    if (turnId !== state.activeTurnId) return;
 
     if (result.routeMode === "proxy") {
       recordDemoTurn(result.serverDemoRemaining);
     }
 
-    // For voice messages, show Gemini's accurate Singlish/Sinhala/English transcription
-    if (audioBase64) {
+    // Ensure user transcript appeared if audio turn lacked [USER]: prefix
+    if (!userBubbleShown && audioBase64) {
       appendChatMessage({
         sender: "user",
         text: result.userTranscript,
@@ -1328,28 +1616,48 @@ async function handleUserTurn({
       });
     }
 
-    // Update rolling conversation memory
-    state.history.push({ role: "user", text: result.userTranscript });
-    state.history.push({ role: "model", text: result.replySpoken });
-    if (state.history.length > 24) {
-      state.history = state.history.slice(-24);
+    // Ensure Maya's full text is finalized in chat & subtitle
+    if (result.replySpoken) {
+      showSubtitle(result.replySpoken);
+      if (!mayaChatRef) {
+        mayaChatRef = appendChatMessage({
+          sender: "maya",
+          text: result.replySpoken,
+          grammarTip: capturedTip || result.grammarTip,
+        });
+      } else {
+        mayaChatRef.body.textContent = result.replySpoken;
+        if (capturedTip || result.grammarTip) {
+          attachTipToBubble(mayaChatRef.bubble, capturedTip || result.grammarTip);
+        }
+      }
     }
 
-    appendChatMessage({
-      sender: "maya",
-      text: result.replySpoken,
-      grammarTip: result.grammarTip,
-    });
-
-    if (result.grammarTip) {
-      showGrammarCard(result.grammarTip);
-    } else if (state.mode === "friend" || state.mode === "singlish") {
+    if (!capturedTip && !result.grammarTip && (state.mode === "friend" || state.mode === "singlish")) {
       hideGrammarCard();
     }
 
-    await speakText(result.replySpoken, result.mood);
+    // Update lightweight conversation memory (keep max 12 locally, send last 6)
+    state.history.push({ role: "user", text: result.userTranscript });
+    state.history.push({ role: "model", text: result.replySpoken });
+    if (state.history.length > 12) {
+      state.history = state.history.slice(-12);
+    }
+
+    // Wait for pipelined voice queue to finish speaking its last sentence
+    pipeline.markStreamComplete();
+    await pipeline.waitUntilComplete();
+
+    if (turnId === state.activeTurnId) {
+      finishSpeakingState();
+      scheduleSubtitleHide(turnId);
+    }
   } catch (err) {
-    console.error("[Maya] Conversation error:", err);
+    if (err?.name === "AbortError" || turnId !== state.activeTurnId) {
+      return;
+    }
+    console.error("[MAYA] Conversation error:", err);
+    pipeline.cancel();
     if (state.live.active) {
       setUIState("live-idle", "Live: Listening…");
       scheduleLiveResume();
@@ -1361,93 +1669,50 @@ async function handleUserTurn({
 }
 
 /**
- * Speak text using Gemini Neural TTS (with automatic fallback to Browser speechSynthesis)
- * and synchronize Maya's 3D avatar lips and facial mood in real time.
+ * Speak a single line (used for Replay buttons, Grammar Tip replay, and Voice Demo)
  */
-async function speakText(text, mood = "smile") {
-  if (!text) {
-    finishSpeakingState();
-    return;
-  }
+async function speakSingleText(text) {
+  if (!text) return;
+  if (hologram) await hologram.ensureAudioContext();
 
   interruptSpeaking(false);
-  const speechId = ++state.activeSpeechId;
+  const turnId = ++state.activeTurnId;
+  const abortController = new AbortController();
+  state.activeAbortController = abortController;
 
   if (state.live.active) {
     state.live.echoCooldown = true;
   }
 
-  if (avatar) {
-    await avatar.ensureAudioContext();
-    avatar.setMood(mood);
-  }
-
   showSubtitle(text);
 
-  const useGeminiVoice =
-    state.settings.voiceEngine === "gemini" && hasApiAccess();
-
-  if (useGeminiVoice) {
-    setUIState(
-      "thinking",
-      state.live.active ? "Live: Maya is replying…" : "Generating voice…"
-    );
-    try {
-      const { audioBuffer } = await synthesizeGeminiTTS({
-        text,
-        apiKey: state.settings.apiKey,
-        proxyUrl: state.settings.proxyUrl,
-        voiceName: state.settings.geminiVoice || "Kore",
-        audioCtx: avatar.audioCtx,
-      });
-
-      if (speechId !== state.activeSpeechId) return;
-
-      setUIState("speaking");
-      await avatar.playAudioBuffer(audioBuffer);
-
-      if (speechId === state.activeSpeechId) {
-        finishSpeakingState();
-        scheduleSubtitleHide(speechId);
-      }
-      return;
-    } catch (err) {
-      if (speechId !== state.activeSpeechId) return;
-      console.warn(
-        "[Maya TTS] Falling back to browser speechSynthesis:",
-        err?.message || err
-      );
-      if (err?.quotaHit) {
-        showToast("Gemini voice quota reached — using Browser Voice fallback.", "info");
-      }
-    }
-  }
-
-  // Fallback: Unlimited Browser speechSynthesis + procedural syllable 3D lip-sync
-  if (speechId !== state.activeSpeechId) return;
-  setUIState("speaking");
-  if (avatar) {
-    avatar.startBrowserSpeechLipSync(text);
-  }
-
-  await speakWithBrowserTTS(text, {
-    rate: state.settings.speechRate || 1.0,
-    onBoundary: () => {
-      if (avatar && speechId === state.activeSpeechId) {
-        avatar.pulseBrowserSpeechBoundary();
-      }
-    },
-    onEnd: () => {
-      if (speechId === state.activeSpeechId) {
-        if (avatar) avatar.stopSpeaking();
-        finishSpeakingState();
-        scheduleSubtitleHide(speechId);
-      }
-    },
+  const pipeline = new SpeechPipeline({
+    turnId,
+    voiceMode: state.settings.voiceMode || "turbo",
+    abortSignal: abortController.signal,
   });
+  state.activePipeline = pipeline;
+
+  // Split into sentences so even demo / replay showcases pipelining
+  const sentences = text
+    .split(/(?<=[.!?।])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const s of sentences.length ? sentences : [text]) {
+    pipeline.enqueue(s);
+  }
+  pipeline.markStreamComplete();
+
+  await pipeline.waitUntilComplete();
+  if (turnId === state.activeTurnId) {
+    finishSpeakingState();
+    scheduleSubtitleHide(turnId);
+  }
 }
 
 function finishSpeakingState() {
+  if (hologram) hologram.stopSpeaking();
   if (state.live.active) {
     setUIState(state.live.muted ? "live-muted" : "live-idle");
     scheduleLiveResume();
@@ -1456,10 +1721,10 @@ function finishSpeakingState() {
   }
 }
 
-function scheduleSubtitleHide(speechId) {
+function scheduleSubtitleHide(turnId) {
   setTimeout(() => {
     if (
-      speechId === state.activeSpeechId &&
+      turnId === state.activeTurnId &&
       (state.uiState === "idle" || state.uiState === "live-idle")
     ) {
       hideSubtitle();
@@ -1468,12 +1733,22 @@ function scheduleSubtitleHide(speechId) {
 }
 
 function interruptSpeaking(resumeLiveIfActive = true) {
-  state.activeSpeechId++;
-  cancelBrowserTTS();
-  if (avatar) {
-    avatar.stopSpeaking();
+  state.activeTurnId++;
+  if (state.activeAbortController) {
+    try {
+      state.activeAbortController.abort();
+    } catch (_) {}
+    state.activeAbortController = null;
   }
-  if (state.uiState === "speaking") {
+  if (state.activePipeline) {
+    state.activePipeline.cancel();
+    state.activePipeline = null;
+  }
+  cancelBrowserTTS();
+  if (hologram) {
+    hologram.stopSpeaking();
+  }
+  if (state.uiState === "speaking" || state.uiState === "thinking") {
     if (resumeLiveIfActive && state.live.active) {
       setUIState(state.live.muted ? "live-muted" : "live-idle");
       scheduleLiveResume();
@@ -1484,20 +1759,24 @@ function interruptSpeaking(resumeLiveIfActive = true) {
 }
 
 /* ==========================================================================
-   Voice Demo (Works with or without API key)
+   Voice Demo (Works immediately with zero API key)
    ========================================================================== */
 
 async function playDemoGreeting() {
   closeSettingsModal();
+  if (hologram) {
+    await hologram.ensureAudioContext();
+    hologram.playAcknowledgeBlip();
+  }
   const demoLine =
-    "Hi! I'm Maya, your 3D AI companion. You can speak to me naturally in English, Sinhala, or Singlish anytime, and I will help you practice!";
+    "Systems online! I am Maya, your holographic AI mastermind. Speak to me anytime in English, Sinhala, or Singlish for instant live conversation.";
   showGrammarCard({
     original: "I want practice English with you.",
     betterEnglish: "I want to practice English with you.",
     sinhalaNote:
       "'want' වලට පස්සේ ක්‍රියාපදයක් යොදනකොට 'to' එකතු කරන්න ඕනේ (want to practice).",
   });
-  await speakText(demoLine, "happy");
+  await speakSingleText(demoLine);
 }
 
 /* ==========================================================================
@@ -1535,14 +1814,12 @@ function bindQuickPromptChips() {
 }
 
 function bindUIEvents() {
-  // First user interaction unlocks AudioContext cleanly (iOS Safari / mobile Chrome)
   const unlockOnce = () => {
-    if (avatar) avatar.ensureAudioContext();
+    if (hologram) hologram.ensureAudioContext();
   };
   window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
   window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
 
-  // Draggable Webcam PiP
   initWebcamPipDrag();
 
   // Persona Mode Selector
@@ -1584,6 +1861,22 @@ function bindUIEvents() {
     });
   });
 
+  // Quick Voice Mode Toggle (⚡ Turbo Live Voice <-> 🎙️ Studio AI Voice)
+  if (el.btnVoiceToggle) {
+    el.btnVoiceToggle.addEventListener("click", () => {
+      const nextMode = state.settings.voiceMode === "studio" ? "turbo" : "studio";
+      state.settings.voiceMode = nextMode;
+      saveSettings();
+      updateVoiceToggleUI();
+      showToast(
+        nextMode === "turbo"
+          ? "⚡ Turbo Live Voice ON (~0ms instant speech)"
+          : "🎙️ Studio AI Voice ON (Pipelined Gemini TTS)",
+        "success"
+      );
+    });
+  }
+
   // Top Header Action Buttons
   el.demoModeBadge.addEventListener("click", openSettingsModal);
   el.btnWebcamToggle.addEventListener("click", toggleWebcam);
@@ -1596,10 +1889,10 @@ function bindUIEvents() {
     const nextView = state.settings.cameraView === "upper" ? "head" : "upper";
     state.settings.cameraView = nextView;
     saveSettings();
-    if (avatar) avatar.setCameraView(nextView);
+    if (hologram) hologram.setCameraView(nextView);
     el.btnCameraToggle.classList.toggle("active", nextView === "head");
     showToast(
-      nextView === "head" ? "Portrait close-up view" : "Upper-body video call view",
+      nextView === "head" ? "Oracle Close-Up framing" : "Full Hologram Bust framing",
       "info"
     );
   });
@@ -1625,7 +1918,7 @@ function bindUIEvents() {
   el.btnCloseGrammar.addEventListener("click", hideGrammarCard);
   el.btnReplayTip.addEventListener("click", () => {
     if (state.lastGrammarTip?.betterEnglish) {
-      speakText(state.lastGrammarTip.betterEnglish, "smile");
+      speakSingleText(state.lastGrammarTip.betterEnglish);
     }
   });
 
@@ -1633,7 +1926,7 @@ function bindUIEvents() {
   el.textForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const val = el.textInput.value.trim();
-    if (!val || state.uiState === "thinking") return;
+    if (!val) return;
     el.textInput.value = "";
     handleUserTurn({ text: val });
   });
@@ -1641,33 +1934,26 @@ function bindUIEvents() {
   // Hands-Free Live Call Mode Toggle
   el.btnLiveMode.addEventListener("click", toggleLiveMode);
 
-  // Mic Button:
-  // - When Live Mode is ON: taps interrupt Maya (if speaking) or toggle Mute/Unmute
-  // - When Live Mode is OFF: supports BOTH "Hold to Talk" AND "Tap to Start/Stop" + "Interrupt"
+  // Mic Button (Interrupt / Live Mute / Tap-or-Hold Manual Capture)
   el.btnMic.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (state.uiState === "thinking") return;
 
-    // If Maya is speaking -> instant interrupt
-    if (state.uiState === "speaking") {
+    if (state.uiState === "speaking" || state.uiState === "thinking") {
       interruptSpeaking(true);
       showToast("Interrupted Maya.", "info");
       return;
     }
 
-    // Live Mode ON -> quick mute / unmute
     if (state.live.active) {
       toggleLiveMute();
       return;
     }
 
-    // Manual Mode: if already listening (in tap-toggle mode) -> stop and send
     if (state.uiState === "listening") {
       stopRecording();
       return;
     }
 
-    // Start manual recording; holding > 350ms becomes Hold-to-Talk
     state.pointerActive = true;
     state.pointerDownMs = Date.now();
     state.isHoldMode = false;
@@ -1700,7 +1986,6 @@ function bindUIEvents() {
   el.btnMic.addEventListener("pointerup", handleMicRelease);
   el.btnMic.addEventListener("pointercancel", handleMicRelease);
 
-  // Quick prompt chips
   bindQuickPromptChips();
 
   // Settings Modal Controls
@@ -1730,23 +2015,6 @@ function bindUIEvents() {
       .replace(/\.00$/, ".0")}x`;
   });
 
-  el.inputCustomGlb.addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".glb")) {
-      showToast("Please select a valid .glb 3D avatar file.", "error");
-      return;
-    }
-    if (state.customGlbBlobUrl) {
-      URL.revokeObjectURL(state.customGlbBlobUrl);
-    }
-    state.customGlbBlobUrl = URL.createObjectURL(file);
-    state.customGlbFilename = file.name;
-    el.customGlbName.textContent = file.name;
-    el.selectAvatarModel.value = "custom";
-    showToast(`Loaded custom avatar: ${file.name}`, "success");
-  });
-
   el.btnTestVoice.addEventListener("click", playDemoGreeting);
 
   el.btnResetSettings.addEventListener("click", () => {
@@ -1758,62 +2026,31 @@ function bindUIEvents() {
     showToast("Personal key & custom proxy cleared from browser storage.", "info");
   });
 
-  el.btnSaveSettings.addEventListener("click", async () => {
-    const prevAvatar = state.settings.avatarModel;
+  el.btnSaveSettings.addEventListener("click", () => {
     const prevCamera = state.settings.cameraView;
 
     state.settings.apiKey = el.inputApiKey.value.trim();
     state.settings.chatModel = el.inputChatModel.value.trim() || DEFAULT_CHAT_MODEL;
     state.settings.proxyUrl = el.inputProxyUrl.value.trim();
-    state.settings.voiceEngine = el.selectVoiceEngine.value;
+    state.settings.voiceMode = el.selectVoiceMode.value === "studio" ? "studio" : "turbo";
+    state.settings.vadSilenceMs = parseInt(el.selectVadSilence.value, 10) || 750;
     state.settings.geminiVoice = el.selectGeminiVoice.value;
-    state.settings.avatarModel = el.selectAvatarModel.value;
-    state.settings.cameraView = el.selectCameraView.value;
-    state.settings.lipsyncMode = el.selectLipsyncMode.value;
-    state.settings.speechRate = parseFloat(el.rangeSpeechRate.value) || 1.0;
+    state.settings.cameraView = el.selectCameraView.value === "head" ? "head" : "upper";
+    state.settings.speechRate = parseFloat(el.rangeSpeechRate.value) || 1.04;
 
     saveSettings();
+    updateVoiceToggleUI();
     updateConnectionUI();
     closeSettingsModal();
 
-    if (avatar) {
-      avatar.setLipsyncMode(state.settings.lipsyncMode);
-
-      if (state.settings.cameraView !== prevCamera) {
-        avatar.setCameraView(state.settings.cameraView);
-      }
-
-      const desiredAvatarUrl =
-        state.settings.avatarModel === "custom"
-          ? state.customGlbBlobUrl || "./avatars/maya.glb"
-          : state.settings.avatarModel;
-
-      if (
-        state.settings.avatarModel !== prevAvatar ||
-        (state.settings.avatarModel === "custom" &&
-          desiredAvatarUrl !== avatar.currentAvatarUrl)
-      ) {
-        el.avatarLoader.classList.remove("fade-out");
-        el.loaderBarFill.style.width = "15%";
-        el.loaderStatus.textContent = "Switching 3D avatar…";
-        try {
-          await avatar.loadAvatar(desiredAvatarUrl, (pct) => {
-            el.loaderBarFill.style.width = `${Math.max(15, pct)}%`;
-            el.loaderStatus.textContent = `Loading 3D avatar… ${pct}%`;
-          });
-          el.loaderBarFill.style.width = "100%";
-          setTimeout(() => el.avatarLoader.classList.add("fade-out"), 220);
-        } catch (err) {
-          el.avatarLoader.classList.add("fade-out");
-          showToast("Failed to load selected avatar.", "error");
-        }
-      }
+    if (hologram && state.settings.cameraView !== prevCamera) {
+      hologram.setCameraView(state.settings.cameraView);
+      el.btnCameraToggle.classList.toggle("active", state.settings.cameraView === "head");
     }
 
     showToast("Settings saved!", "success");
   });
 
-  // Escape closes modals / drawer
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!el.settingsModal.classList.contains("hidden")) {
@@ -1824,12 +2061,12 @@ function bindUIEvents() {
     }
   });
 
-  // Clean up media streams on unload
   window.addEventListener("beforeunload", () => {
     stopLiveMode();
     stopWebcam();
+    if (hologram) hologram.dispose();
   });
 }
 
-// Start Maya 3D AI
+// Boot MAYA // AI CORE
 bootstrap();

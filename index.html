@@ -3,24 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#070912" />
-  <meta name="description" content="Maya 3D AI — Interactive 3D Lip-Synced Female AI Companion & English, Sinhala, and Singlish Tutor." />
-  <title>Maya 3D AI — Interactive 3D Companion &amp; Language Tutor</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='100%25' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='%23090d1b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='url(%23g)'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#050812" />
+  <meta name="description" content="MAYA // AI CORE — Ultra-low-latency 3D Holographic Digital AI Mastermind & English, Sinhala, and Singlish Tutor." />
+  <title>MAYA // AI CORE — 3D Holographic AI Companion &amp; Language Tutor</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2300f0ff'/%3E%3Cstop offset='100%25' stop-color='%232563eb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='%23050812'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='8' fill='url(%23g)'/%3E%3C/svg%3E" />
 
   <!-- Google Fonts: Inter + Plus Jakarta Sans + Noto Sans Sinhala -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Sinhala:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- Three.js r186 + TalkingHead v1.8 + HeadAudio via jsDelivr Import Map -->
+  <!-- Pure Three.js ES Module (<0.5s instant boot) -->
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
-      "talkinghead": "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.8/modules/talkinghead.mjs",
-      "headaudio": "https://cdn.jsdelivr.net/gh/met4citizen/HeadAudio@latest/modules/headaudio.mjs"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
     }
   }
   </script>
@@ -29,7 +26,7 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Ambient studio background layers -->
+    <!-- Ambient holographic chamber backdrop -->
     <div class="stage-backdrop" aria-hidden="true">
       <div class="ambient-orb orb-1"></div>
       <div class="ambient-orb orb-2"></div>
@@ -38,21 +35,21 @@
       <div class="stage-grid"></div>
     </div>
 
-    <!-- Main Full-Stage 3D Avatar Viewport -->
+    <!-- Main Full-Stage 3D Holographic AI Head Viewport -->
     <main class="avatar-stage" id="avatar-stage">
-      <div id="avatar-canvas" class="avatar-canvas" aria-label="Maya 3D AI Avatar"></div>
+      <div id="avatar-canvas" class="avatar-canvas" aria-label="MAYA 3D Holographic AI Core"></div>
 
-      <!-- Subtle reactive aura behind/around avatar -->
+      <!-- Subtle reactive holographic aura behind head -->
       <div id="presence-aura" class="presence-aura" data-state="idle" aria-hidden="true"></div>
 
-      <!-- Loading Overlay -->
+      <!-- Ultra-Fast Boot Overlay -->
       <div id="avatar-loader" class="avatar-loader">
         <div class="loader-card glass-panel">
           <div class="loader-ring">
             <div class="loader-ring-inner"></div>
           </div>
-          <p class="loader-title">Waking up Maya…</p>
-          <p id="loader-status" class="loader-subtitle">Loading 3D studio avatar</p>
+          <p class="loader-title">MAYA // AI CORE</p>
+          <p id="loader-status" class="loader-subtitle">Initializing holographic projection…</p>
           <div class="loader-bar-track">
             <div id="loader-bar-fill" class="loader-bar-fill"></div>
           </div>
@@ -63,7 +60,7 @@
       <div id="setup-banner" class="setup-banner glass-panel hidden" role="region" aria-label="API Key Setup">
         <div class="setup-banner-content">
           <span class="setup-badge">Quick Setup</span>
-          <p>Paste a free Google Gemini API key (unlimited personal use) or connect a Cloudflare Worker proxy to start talking with Maya.</p>
+          <p>Paste a free Google Gemini API key (unlimited personal use) or connect a Cloudflare Worker proxy to talk with Maya.</p>
         </div>
         <div class="setup-banner-actions">
           <button id="btn-banner-demo" class="btn btn-ghost btn-sm" type="button">Try Voice Demo</button>
@@ -74,7 +71,7 @@
       <!-- Floating Top-Center Status Indicator -->
       <div id="status-pill" class="status-pill glass-pill" data-state="idle" role="status" aria-live="polite">
         <span class="status-dot"></span>
-        <span id="status-text" class="status-text">Ready to talk</span>
+        <span id="status-text" class="status-text">Core Ready</span>
         <div class="audio-bars" id="status-audio-bars" aria-hidden="true">
           <span></span><span></span><span></span><span></span>
         </div>
@@ -112,10 +109,10 @@
         </div>
       </aside>
 
-      <!-- Live Subtitles Floating Overlay -->
+      <!-- Live Streaming Subtitles Floating Overlay -->
       <div id="subtitle-overlay" class="subtitle-overlay hidden" aria-live="polite">
         <div class="subtitle-bubble glass-panel">
-          <span class="subtitle-speaker">Maya</span>
+          <span class="subtitle-speaker">MAYA // AI CORE</span>
           <p id="subtitle-text" class="subtitle-text sinhala-text"></p>
         </div>
       </div>
@@ -140,8 +137,8 @@
       <div class="top-bar-left">
         <div class="brand-pill glass-pill">
           <span class="brand-avatar-dot" aria-hidden="true"></span>
-          <span class="brand-name">Maya</span>
-          <span class="brand-tag">3D AI</span>
+          <span class="brand-name">MAYA</span>
+          <span class="brand-tag">// AI CORE</span>
         </div>
         <button id="demo-mode-badge" class="demo-mode-badge glass-pill hidden" type="button" title="Using Free Demo Proxy — Click to add your own unlimited API key">
           <span class="demo-dot" aria-hidden="true"></span>
@@ -180,14 +177,20 @@
       </nav>
 
       <div class="top-bar-right">
+        <!-- Quick Voice Mode Toggle: ⚡ Turbo Live Voice <-> 🎙️ Studio AI Voice -->
+        <button id="btn-voice-toggle" class="voice-toggle-pill glass-pill" type="button" data-voice="turbo" title="Switch between Turbo Live Voice and Studio AI Voice" aria-label="Toggle Voice Output Mode">
+          <span id="voice-toggle-icon" aria-hidden="true">⚡</span>
+          <span id="voice-toggle-label">Turbo</span>
+        </button>
+
         <button id="btn-webcam-toggle" class="icon-btn glass-pill" type="button" title="Toggle your webcam (Maya sees your expressions)" aria-label="Toggle your webcam" aria-pressed="false">
           <svg class="icon-cam-on hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
           <svg class="icon-cam-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
         </button>
-        <button id="btn-camera-toggle" class="icon-btn glass-pill" type="button" title="Switch Maya framing (Upper / Close-up)" aria-label="Switch Maya framing">
+        <button id="btn-camera-toggle" class="icon-btn glass-pill" type="button" title="Switch Hologram framing (Bust / Close-up)" aria-label="Switch Hologram framing">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
         </button>
-        <button id="btn-chat-toggle" class="icon-btn glass-pill" type="button" title="Toggle Chat & Subtitles Drawer" aria-label="Toggle Chat Drawer">
+        <button id="btn-chat-toggle" class="icon-btn glass-pill" type="button" title="Toggle Chat & Transcript Drawer" aria-label="Toggle Chat Drawer">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
           <span id="chat-badge" class="badge-dot hidden"></span>
         </button>
@@ -217,7 +220,7 @@
       <div id="chat-messages" class="chat-messages">
         <div class="chat-empty-state">
           <p class="chat-empty-title">Speak naturally in English, සිංහල, or Singlish</p>
-          <p class="chat-empty-hint">No language switch needed — hold or tap the mic, or type below.</p>
+          <p class="chat-empty-hint">Zero language switching — use Live Call, hold/tap the mic, or type below.</p>
           <div class="quick-prompts">
             <button class="quick-prompt-chip" type="button" data-prompt="Hi Maya! Can we practice English speaking together?">Hi Maya! Let's practice English</button>
             <button class="quick-prompt-chip sinhala-text" type="button" data-prompt="මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න">මට office meeting එකකදී polite විදිහට කතා කරන හැටි කියලා දෙන්න</button>
@@ -230,7 +233,7 @@
     <!-- Bottom Floating Control Dock -->
     <footer class="control-dock">
       <div class="dock-inner glass-panel">
-        <!-- Mute / Subtitles Toggle -->
+        <!-- Subtitles Toggle -->
         <button id="btn-subtitles-toggle" class="icon-btn dock-side-btn active" type="button" title="Toggle Live Subtitles" aria-label="Toggle Live Subtitles" aria-pressed="true">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="6" y1="12" x2="10" y2="12"></line><line x1="14" y1="12" x2="18" y2="12"></line><line x1="6" y1="15" x2="14" y2="15"></line></svg>
         </button>
@@ -250,7 +253,7 @@
         </form>
 
         <!-- Hands-Free Live Call Mode Toggle -->
-        <button id="btn-live-mode" class="live-mode-btn" type="button" aria-pressed="false" title="Toggle Hands-Free Live Call Mode (auto-listens &amp; replies)">
+        <button id="btn-live-mode" class="live-mode-btn" type="button" aria-pressed="false" title="Toggle Hands-Free Live Call Mode (instant streaming auto-listen &amp; reply)">
           <span class="live-btn-dot" aria-hidden="true"></span>
           <svg class="icon-live-wave" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"></path><path d="M6 6v11"></path><path d="M10 3v18"></path><path d="M14 8v7"></path><path d="M18 5v13"></path><path d="M22 10v3"></path></svg>
           <span id="live-btn-label" class="live-btn-label">Live Call</span>
@@ -274,7 +277,7 @@
       <div class="modal-card glass-panel">
         <div class="modal-header">
           <div>
-            <h2 id="settings-title" class="modal-title">Maya Settings</h2>
+            <h2 id="settings-title" class="modal-title">MAYA // AI CORE Settings</h2>
             <p class="modal-subtitle">Stored locally in your browser — never sent to any third-party server.</p>
           </div>
           <button id="btn-close-settings" class="icon-btn icon-btn-sm" type="button" aria-label="Close settings">
@@ -302,14 +305,14 @@
               <input id="input-api-key" class="field-input" type="password" placeholder="AIzaSy…" autocomplete="off" spellcheck="false" />
               <button id="btn-toggle-key-vis" class="btn btn-ghost btn-sm" type="button">Show</button>
             </div>
-            <p class="field-hint">When saved, Maya calls Google Gemini directly with your own key (bypassing demo limits). Stored strictly in your browser.</p>
+            <p class="field-hint">Calls Google Gemini SSE streaming directly with your key (bypassing demo limits). Stored strictly in your browser.</p>
           </section>
 
           <!-- Chat Model Name -->
           <section class="settings-section">
             <label for="input-chat-model" class="field-label">Gemini Chat Model Name</label>
             <input id="input-chat-model" class="field-input" type="text" value="gemini-3.5-flash-lite" placeholder="gemini-3.5-flash-lite" autocomplete="off" spellcheck="false" />
-            <p class="field-hint">Default: <code>gemini-3.5-flash-lite</code>. Update anytime if Google releases a newer Flash model — no code edit needed.</p>
+            <p class="field-hint">Default: <code>gemini-3.5-flash-lite</code> with SSE streaming (auto-fallbacks if proxy doesn't support SSE).</p>
           </section>
 
           <!-- Optional Proxy URL -->
@@ -320,18 +323,29 @@
           </section>
 
           <div class="settings-grid">
-            <!-- Voice Engine -->
+            <!-- Voice Output Speed Mode -->
             <section class="settings-section">
-              <label for="select-voice-engine" class="field-label">Voice Engine</label>
-              <select id="select-voice-engine" class="field-select">
-                <option value="gemini">Gemini Neural Voice (Auto Fallback)</option>
-                <option value="browser">Unlimited Browser Voice (Free)</option>
+              <label for="select-voice-mode" class="field-label">Voice Output Mode</label>
+              <select id="select-voice-mode" class="field-select">
+                <option value="turbo">⚡ Turbo Live Voice (~0ms delay)</option>
+                <option value="studio">🎙️ Studio AI Voice (Pipelined Gemini TTS)</option>
               </select>
             </section>
 
-            <!-- Gemini Female Voice -->
+            <!-- Live Mode VAD Silence Cutoff -->
             <section class="settings-section">
-              <label for="select-gemini-voice" class="field-label">Maya's Gemini Voice</label>
+              <label for="select-vad-silence" class="field-label">Live Mode Pause Cutoff</label>
+              <select id="select-vad-silence" class="field-select">
+                <option value="650">Fast (650ms)</option>
+                <option value="750">Snappy Default (750ms)</option>
+                <option value="850">Balanced (850ms)</option>
+                <option value="1200">Relaxed (1200ms)</option>
+              </select>
+            </section>
+
+            <!-- Studio Gemini Voice -->
+            <section class="settings-section">
+              <label for="select-gemini-voice" class="field-label">Studio Gemini Voice</label>
               <select id="select-gemini-voice" class="field-select">
                 <option value="Kore">Kore — Warm &amp; Clear</option>
                 <option value="Aoede">Aoede — Expressive &amp; Friendly</option>
@@ -340,58 +354,29 @@
               </select>
             </section>
 
-            <!-- 3D Avatar Model -->
+            <!-- Hologram Framing -->
             <section class="settings-section">
-              <label for="select-avatar-model" class="field-label">3D Lady Avatar</label>
-              <select id="select-avatar-model" class="field-select">
-                <option value="./avatars/maya.glb">Maya (Studio Brunette)</option>
-                <option value="./avatars/avaturn.glb">Avaturn (Realistic Female)</option>
-                <option value="custom">Custom Uploaded .GLB</option>
-              </select>
-            </section>
-
-            <!-- Camera Framing -->
-            <section class="settings-section">
-              <label for="select-camera-view" class="field-label">Camera Framing</label>
+              <label for="select-camera-view" class="field-label">Hologram Framing</label>
               <select id="select-camera-view" class="field-select">
-                <option value="upper">Upper Body (Video Call)</option>
-                <option value="head">Portrait Close-Up</option>
+                <option value="upper">Full Hologram Bust</option>
+                <option value="head">Oracle Close-Up</option>
               </select>
             </section>
 
-            <!-- Lip-Sync Engine -->
-            <section class="settings-section">
-              <label for="select-lipsync-mode" class="field-label">3D Lip-Sync Engine</label>
-              <select id="select-lipsync-mode" class="field-select">
-                <option value="auto">Auto (HeadAudio + Multi-Band)</option>
-                <option value="analyser">Multi-Band Audio Analyser</option>
-              </select>
-            </section>
-
-            <!-- Speech Rate for Browser Fallback -->
-            <section class="settings-section">
-              <label for="range-speech-rate" class="field-label">Browser Voice Speed: <span id="speech-rate-val">1.0x</span></label>
-              <input id="range-speech-rate" class="field-range" type="range" min="0.75" max="1.3" step="0.05" value="1.0" />
+            <!-- Turbo Browser Speech Speed -->
+            <section class="settings-section settings-span-2">
+              <label for="range-speech-rate" class="field-label">Turbo Voice Speed: <span id="speech-rate-val">1.04x</span></label>
+              <input id="range-speech-rate" class="field-range" type="range" min="0.75" max="1.35" step="0.05" value="1.04" />
             </section>
           </div>
 
-          <!-- Custom GLB Upload -->
-          <section class="settings-section">
-            <label class="field-label">Upload Custom 3D Avatar (.glb with ARKit/Oculus blendshapes)</label>
-            <div class="file-upload-row">
-              <label for="input-custom-glb" class="btn btn-ghost btn-sm file-btn">Choose .glb File</label>
-              <input id="input-custom-glb" type="file" accept=".glb,model/gltf-binary" class="sr-only" />
-              <span id="custom-glb-name" class="field-hint">No custom file loaded</span>
-            </div>
-          </section>
-
-          <!-- Test Lip-Sync Demo -->
+          <!-- Test Hologram & Voice -->
           <section class="settings-section settings-test-box">
             <div>
-              <p class="field-label">Test 3D Lip-Sync &amp; Voice</p>
-              <p class="field-hint">Hear Maya speak a greeting and test lip-sync (works even without an API key).</p>
+              <p class="field-label">Test Holographic Speech &amp; Lip-Sync</p>
+              <p class="field-hint">Hear Maya speak a greeting and watch the 3D hologram react (works even without an API key).</p>
             </div>
-            <button id="btn-test-voice" class="btn btn-ghost btn-sm" type="button">Test Maya Voice</button>
+            <button id="btn-test-voice" class="btn btn-ghost btn-sm" type="button">Test Core Voice</button>
           </section>
         </div>
 
